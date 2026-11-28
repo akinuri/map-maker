@@ -28,6 +28,7 @@ let interactionMode = "select";
 let activeBasemap = "streets";
 let featureNumber = 0;
 let saveTimer;
+let restoreFailed = false;
 let lastPlaceSearchAt = 0;
 
 basemaps.streets.addTo(map);
@@ -336,6 +337,7 @@ function getGeoJSON(forStorage = false) {
 }
 
 function saveProject() {
+  restoreFailed = false; // an edit: the user has moved on from the unreadable map (it's backed up)
   window.clearTimeout(saveTimer);
   saveTimer = window.setTimeout(() => {
     try {
@@ -765,19 +767,26 @@ function restoreProject() {
     loadProject(JSON.parse(saved));
   } catch (error) {
     console.error("Could not restore the saved map.", error);
+    // Panning or zooming must not save the empty map over the unread one; only an edit does.
+    restoreFailed = true;
     let backedUp = false;
     try {
-      if (saved) {
-        localStorage.setItem(BACKUP_KEY, saved);
-        backedUp = true;
-      }
+      // Keep the first backup: a later failure (e.g. after an empty map was saved) would
+      // otherwise replace the real data with nothing.
+      if (saved && localStorage.getItem(BACKUP_KEY) === null) localStorage.setItem(BACKUP_KEY, saved);
+      backedUp = localStorage.getItem(BACKUP_KEY) !== null;
     } catch (backupError) {
       console.error("Could not back up the unreadable saved map.", backupError);
     }
     setStatus(backedUp
-      ? `Could not load the saved map. A copy was kept in browser storage as "${BACKUP_KEY}".`
+      ? `Could not load the saved map. A copy is kept in browser storage as "${BACKUP_KEY}".`
       : "Could not load the saved map. Check browser storage before making changes.");
   }
+}
+
+// Saves the view (pan, zoom, background) unless the saved map couldn't be read.
+function saveView() {
+  if (!restoreFailed) saveProject();
 }
 
 function validPosition(position) {
@@ -928,8 +937,8 @@ map.on("click", (event) => {
   if (!target.closest?.(".leaflet-interactive, .leaflet-marker-icon")) selectFeature(null);
 });
 
-map.on("moveend", saveProject);
-map.on("zoomend", saveProject);
+map.on("moveend", saveView);
+map.on("zoomend", saveView);
 
 elements.featureName.addEventListener("input", () => {
   const record = records.get(selectedId);
@@ -972,12 +981,12 @@ elements.deleteFeatureButton.addEventListener("click", () => {
 
 elements.streetsButton.addEventListener("click", () => {
   setBasemap("streets");
-  saveProject();
+  saveView();
 });
 
 elements.satelliteButton.addEventListener("click", () => {
   setBasemap("satellite");
-  saveProject();
+  saveView();
 });
 
 elements.locationSearch.addEventListener("submit", (event) => {
