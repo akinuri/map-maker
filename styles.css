@@ -137,19 +137,21 @@ button svg .fill {
   background: var(--border);
 }
 
-/* --- Top bar: file actions, place search, background --- */
+/* --- Top bar: file actions, place search, background ---
+   Like the left tool bar, it sits a quarter of the way into its free space instead of centred:
+   left = (window - bar) / 4. */
 .toolbar {
   position: fixed;
   z-index: 1000;
   top: 12px;
-  left: 50%;
+  left: 25%;
   display: flex;
   width: max-content;
   max-width: calc(100% - 2 * (var(--card-w) + 24px));
   flex-wrap: wrap;
   justify-content: center;
   gap: 12px;
-  transform: translateX(-50%);
+  transform: translateX(-25%);
   user-select: none;
 }
 
