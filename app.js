@@ -86,6 +86,8 @@ const elements = {
   aboutButton: document.getElementById("about-button"),
   focusButton: document.getElementById("focus-button"),
   tipsButton: document.getElementById("tips-button"),
+  undoButton: document.getElementById("undo-button"),
+  redoButton: document.getElementById("redo-button"),
   aboutDialog: document.getElementById("about-dialog"),
   aboutCloseButton: document.getElementById("about-close-button"),
 };
@@ -523,8 +525,11 @@ function getGeoJSON(forStorage = false) {
   };
 }
 
-function saveProject() {
+// Saves the map. `isEdit` false is for view changes (pan, zoom, Map / Background), which aren't
+// undo steps.
+function saveProject(isEdit = true) {
   restoreFailed = false; // an edit: the user has moved on from the unreadable map (it's backed up)
+  if (isEdit) scheduleHistory();
   window.clearTimeout(saveTimer);
   saveTimer = window.setTimeout(() => {
     try {
@@ -551,6 +556,86 @@ function saveProject() {
       setStatus("Could not save locally. Export your shapes to avoid losing changes.");
     }
   }, 250);
+}
+
+// --- Undo / redo ---
+// Snapshots of the shapes and layers (not the view, selection, active layer, collapsed layers, or
+// Map / Background), taken shortly after edits settle, so a slider drag or a burst of typing is one
+// step. `history[historyIndex]` is the current state.
+const HISTORY_LIMIT = 100;
+const HISTORY_DELAY = 400; // ms
+let history = [];
+let historyIndex = -1;
+let historyTimer;
+let historyPending = false; // an edit not yet recorded
+
+function modelSnapshot() {
+  return JSON.stringify({
+    layers: userLayers.map(({ id, name, visible }) => ({ id, name, visible })),
+    root: rootOrder,
+    features: getGeoJSON(true),
+  });
+}
+
+// The history starts over from the current state (after loading the map).
+function resetHistory() {
+  window.clearTimeout(historyTimer);
+  historyPending = false;
+  history = [modelSnapshot()];
+  historyIndex = 0;
+  updateHistoryButtons();
+}
+
+function scheduleHistory() {
+  historyPending = true;
+  window.clearTimeout(historyTimer);
+  historyTimer = window.setTimeout(captureHistory, HISTORY_DELAY);
+}
+
+// Records the current state as a new step if it changed; a new step drops the redo steps.
+function captureHistory() {
+  window.clearTimeout(historyTimer);
+  historyPending = false;
+  const snapshot = modelSnapshot();
+  if (snapshot === history[historyIndex]) return;
+  history = history.slice(0, historyIndex + 1);
+  history.push(snapshot);
+  if (history.length > HISTORY_LIMIT) history.shift();
+  historyIndex = history.length - 1;
+  updateHistoryButtons();
+}
+
+function stepHistory(direction) {
+  // An edit still waiting to be recorded comes first. Only then: a restored state's snapshot can
+  // differ in form from the one it came from, and would be taken for an edit.
+  if (historyPending) captureHistory();
+  const target = historyIndex + direction;
+  if (target < 0 || target >= history.length) return;
+  if (interactionMode === null) setInteractionMode("select"); // stop drawing
+  historyIndex = target;
+  restoreSnapshot(history[historyIndex]);
+  updateHistoryButtons();
+}
+
+const undo = () => stepHistory(-1);
+const redo = () => stepHistory(1);
+
+// Puts the shapes and layers back as in a snapshot; keeps the selection (if the shape still
+// exists), the active layer and which layers are collapsed.
+function restoreSnapshot(json) {
+  const state = JSON.parse(json);
+  const collapsed = new Map(userLayers.map((userLayer) => [userLayer.id, userLayer.collapsed]));
+  const selected = selectedId;
+  loadShapes(state.layers, state.features, state.root, activeLayerId);
+  userLayers.forEach((userLayer) => { userLayer.collapsed = collapsed.get(userLayer.id) ?? false; });
+  selectedId = records.has(selected) ? selected : null;
+  renderFeatureList();
+  saveProject(false); // saved, but not a new undo step
+}
+
+function updateHistoryButtons() {
+  elements.undoButton.disabled = historyIndex <= 0;
+  elements.redoButton.disabled = historyIndex >= history.length - 1;
 }
 
 // --- Layers ---
@@ -1196,7 +1281,9 @@ function selectFeature(id, moveToFeature = false) {
 function addFeature(layer, properties = {}, layerId = undefined) {
   // Layer, visibility and style live on the record, not in the stored properties.
   const { layerId: _savedLayerId, mapLayer: _layerName, mapHidden, ...rest } = properties;
-  const ownProperties = Object.fromEntries(Object.entries(rest).filter(([key]) => !STYLE_KEYS.includes(key)));
+  // id / name / kind are record fields too; written back by updateFeatureProperties.
+  const ownProperties = Object.fromEntries(Object.entries(rest)
+    .filter(([key]) => !STYLE_KEYS.includes(key) && !["id", "name", "kind"].includes(key)));
   const hidden = mapHidden === true;
   const id = typeof properties.id === "string" ? properties.id : createId();
   const kind = featureType(layer);
@@ -1249,38 +1336,22 @@ function resetLayers(savedLayers = []) {
   if (userLayers.length === 0) createLayer("Layer 1");
 }
 
-// Version 1 had no layers; its shapes go into one layer.
-function loadProject(project) {
-  if (!project || (project.version !== 1 && project.version !== 2) ||
-    !project.features || !Array.isArray(project.features.features) ||
-    (project.version === 2 && !Array.isArray(project.layers))) {
-    throw new Error("The saved map has an invalid format.");
-  }
-
+// Replaces all layers and shapes (used for loading the map and for undo / redo). `root` is the
+// saved top-level order; anything it misses keeps its place after.
+function loadShapes(layers, features, root, activeId) {
   records.clear();
-  selectedId = null;
   featureNumber = 0;
-  resetLayers(project.layers);
-  setActiveLayer(findLayer(project.activeLayer)?.id ?? userLayers[0].id);
+  resetLayers(layers);
+  setActiveLayer(findLayer(activeId)?.id ?? userLayers[0].id);
 
-  setBasemap(project.basemap === "satellite" ? "satellite" : "streets");
-  setBasemapVisible(project.basemapVisible !== false);
-  setBasemapOpacity(Number.isFinite(project.basemapOpacity) ? project.basemapOpacity : 1);
-  setBackgroundColor(project.backgroundColor);
-
-  L.geoJSON(project.features, {
+  L.geoJSON(features, {
     pointToLayer: (_feature, latlng) => L.marker(latlng),
-    style: (feature) => {
-      const color = isValidColor(feature.properties?.color) ? feature.properties.color : DEFAULT_COLOR;
-      return { color, fillColor: color, fillOpacity: 0.18, opacity: 0.9, weight: 3 };
-    },
     onEachFeature: (feature, layer) => addFeature(layer, feature.properties || {}, feature.properties?.layerId),
   });
 
-  // The saved top-level order (layers and loose shapes); anything it misses keeps its place after.
-  if (Array.isArray(project.root)) {
+  if (Array.isArray(root)) {
     const saved = [];
-    project.root.forEach((entry) => {
+    root.forEach((entry) => {
       const known = entry?.kind === "layer" ? findLayer(entry.id)
         : entry?.kind === "shape" ? records.get(entry.id)?.layerId === null : false;
       if (known && !saved.some((other) => other.kind === entry.kind && other.id === entry.id)) {
@@ -1290,6 +1361,23 @@ function loadProject(project) {
     const rest = rootOrder.filter((entry) => !saved.some((other) => other.kind === entry.kind && other.id === entry.id));
     rootOrder = [...saved, ...rest];
   }
+}
+
+// Version 1 had no layers; its shapes go into one layer.
+function loadProject(project) {
+  if (!project || (project.version !== 1 && project.version !== 2) ||
+    !project.features || !Array.isArray(project.features.features) ||
+    (project.version === 2 && !Array.isArray(project.layers))) {
+    throw new Error("The saved map has an invalid format.");
+  }
+
+  selectedId = null;
+  loadShapes(project.layers, project.features, project.root, project.activeLayer);
+
+  setBasemap(project.basemap === "satellite" ? "satellite" : "streets");
+  setBasemapVisible(project.basemapVisible !== false);
+  setBasemapOpacity(Number.isFinite(project.basemapOpacity) ? project.basemapOpacity : 1);
+  setBackgroundColor(project.backgroundColor);
 
   if (
     Array.isArray(project.center) &&
@@ -1329,7 +1417,7 @@ function restoreProject() {
 
 // Saves the view (pan, zoom, background) unless the saved map couldn't be read.
 function saveView() {
-  if (!restoreFailed) saveProject();
+  if (!restoreFailed) saveProject(false);
 }
 
 function validPosition(position) {
@@ -1674,7 +1762,16 @@ document.addEventListener("keydown", (event) => {
     if (interactionMode === null) setInteractionMode("select");
   }
 
+  // In text fields, Ctrl+Z etc. stay the field's own text undo.
   if (["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement.tagName)) return;
+
+  const key = event.key.toLowerCase();
+  if ((event.ctrlKey || event.metaKey) && !event.altKey && (key === "z" || key === "y")) {
+    event.preventDefault();
+    if (key === "y" || event.shiftKey) redo();
+    else undo();
+    return;
+  }
 
   if ((event.key === "Delete" || event.key === "Backspace") && selectedId) {
     removeFeature(selectedId);
@@ -1685,7 +1782,11 @@ document.addEventListener("keydown", (event) => {
   }
 });
 
+elements.undoButton.addEventListener("click", undo);
+elements.redoButton.addEventListener("click", redo);
+
 resetLayers();
 setActiveLayer(userLayers[0].id);
 renderFeatureList();
 restoreProject();
+resetHistory(); // the loaded map is the first step
