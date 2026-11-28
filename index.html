@@ -115,6 +115,17 @@
           <label><span>Layer</span><select id="feature-layer"></select></label>
         </div>
       </section>
+
+      <section id="map-properties" class="card" hidden>
+        <div class="card-header"><span>Map</span></div>
+        <div class="card-body">
+          <label>
+            <span>Opacity</span>
+            <input id="map-opacity" type="range" min="0" max="100" step="5" value="100" />
+            <output id="map-opacity-value" for="map-opacity">100%</output>
+          </label>
+        </div>
+      </section>
     </aside>
 
     <aside id="layers-panel" class="panel" aria-label="Layers">

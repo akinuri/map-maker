@@ -368,6 +368,20 @@ button svg .fill {
   font: inherit;
 }
 
+.panel input[type="range"] {
+  min-width: 0;
+  flex: 1;
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+.panel output {
+  min-width: 36px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
 .panel input[type="color"] {
   width: 44px;
   height: 24px;
@@ -497,6 +511,43 @@ button svg .fill {
 
 .layer-collapse.is-collapsed::before {
   transform: rotate(-45deg);
+}
+
+/* The background map row: last, set off by a divider; not selectable or a drop target. */
+.base-layer {
+  margin-top: 2px;
+  padding-top: 4px;
+  border-top: 1px solid var(--card-divider);
+  border-radius: 0;
+}
+
+.base-layer.is-selected > .layer-row {
+  background: rgba(42, 109, 244, 0.12);
+}
+
+.layer-icon,
+.layer-spacer {
+  display: grid;
+  width: 24px;
+  height: 24px;
+  flex-shrink: 0;
+  place-items: center;
+  color: var(--muted);
+}
+
+.layer-icon svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 1.8;
+}
+
+.layer-detail {
+  color: var(--muted);
+  font-size: 12px;
 }
 
 .layer-shapes {

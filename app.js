@@ -26,6 +26,9 @@ let renamingLayerId = null;
 let draggedFeatureId = null;
 let interactionMode = "select";
 let activeBasemap = "streets";
+let basemapVisible = true; // the "Map" row in the Layers card
+let basemapOpacity = 1;
+let basemapSelected = false; // the Map row is selected (its card shows instead of a shape's)
 let featureNumber = 0;
 let saveTimer;
 let restoreFailed = false;
@@ -43,6 +46,9 @@ const elements = {
   featureName: document.getElementById("feature-name"),
   featureColor: document.getElementById("feature-color"),
   featureLayer: document.getElementById("feature-layer"),
+  mapProperties: document.getElementById("map-properties"),
+  mapOpacity: document.getElementById("map-opacity"),
+  mapOpacityValue: document.getElementById("map-opacity-value"),
   deleteFeatureButton: document.getElementById("delete-feature-button"),
   importButton: document.getElementById("import-button"),
   importFile: document.getElementById("import-file"),
@@ -227,7 +233,7 @@ function setBasemap(name) {
   if (name === activeBasemap) return;
   map.removeLayer(basemaps[activeBasemap]);
   activeBasemap = name;
-  basemaps[activeBasemap].addTo(map);
+  if (basemapVisible) basemaps[activeBasemap].addTo(map);
   elements.streetsButton.classList.toggle("is-active", name === "streets");
   elements.streetsButton.setAttribute("aria-pressed", String(name === "streets"));
   elements.satelliteButton.classList.toggle("is-active", name === "satellite");
@@ -351,6 +357,8 @@ function saveProject() {
         JSON.stringify({
           version: 2,
           basemap: activeBasemap,
+          basemapVisible,
+          basemapOpacity,
           center: [center.lat, center.lng],
           zoom: map.getZoom(),
           layers: userLayers.map(({ id, name, visible, collapsed }) => ({ id, name, visible, collapsed })),
@@ -372,7 +380,65 @@ const ICONS = {
   eye: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z" /><circle cx="12" cy="12" r="3" /></svg>',
   eyeOff: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z" /><circle cx="12" cy="12" r="3" /><path d="m4 4 16 16" /></svg>',
   trash: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4.5h6V7M6 7l1 13h10l1-13M10 11v5M14 11v5" /></svg>',
+  map: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 6 6-3 6 3 6-3v15l-6 3-6-3-6 3V6Z" /><path d="M9 3v15m6-12v15" /></svg>',
 };
+
+// The background map (tiles) as a toggleable row under the layers; it stays below all shapes.
+function setBasemapVisible(visible) {
+  if (basemapVisible === visible) return;
+  basemapVisible = visible;
+  if (visible) basemaps[activeBasemap].addTo(map);
+  else map.removeLayer(basemaps[activeBasemap]);
+  renderFeatureList();
+  saveView();
+}
+
+// Applied to both backgrounds, so switching keeps it.
+function setBasemapOpacity(opacity) {
+  basemapOpacity = Math.min(1, Math.max(0, opacity));
+  Object.values(basemaps).forEach((tiles) => tiles.setOpacity(basemapOpacity));
+}
+
+function selectBasemap() {
+  selectFeature(null);
+  basemapSelected = true;
+  renderFeatureList();
+}
+
+function renderBaseLayer() {
+  const section = document.createElement("div");
+  section.className = `layer base-layer${basemapVisible ? "" : " is-hidden"}${basemapSelected ? " is-selected" : ""}`;
+
+  const row = document.createElement("div");
+  row.className = "layer-row";
+  row.addEventListener("click", selectBasemap);
+
+  const icon = document.createElement("span");
+  icon.className = "layer-icon";
+  icon.innerHTML = ICONS.map;
+
+  const name = document.createElement("span");
+  name.className = "layer-name";
+  name.textContent = "Map";
+  const detail = document.createElement("span");
+  detail.className = "layer-detail";
+  detail.textContent = activeBasemap === "satellite" ? "Satellite" : "Streets";
+  name.append(" ", detail);
+
+  const visibility = iconButton(
+    "layer-action",
+    basemapVisible ? "Hide map" : "Show map",
+    basemapVisible ? ICONS.eye : ICONS.eyeOff,
+    () => setBasemapVisible(!basemapVisible),
+  );
+
+  const spacer = document.createElement("span"); // where layers have Delete: keeps the eye in line
+  spacer.className = "layer-spacer";
+
+  row.append(icon, name, visibility, spacer);
+  section.append(row);
+  return section;
+}
 
 function findLayer(id) {
   return userLayers.find((userLayer) => userLayer.id === id);
@@ -669,6 +735,7 @@ function renderFeatureList() {
       "<p>Your map is empty</p><span>Pick Point, Line or Area on the left. Shapes go into the highlighted layer.</span>";
     elements.featureList.append(emptyState);
   }
+  elements.featureList.append(renderBaseLayer()); // last: it's drawn below everything
 
   initTooltips(elements.featureList);
   const input = elements.featureList.querySelector(".layer-name-input");
@@ -680,6 +747,11 @@ function renderFeatureList() {
 }
 
 function updateProperties() {
+  elements.mapProperties.hidden = !basemapSelected;
+  const percent = Math.round(basemapOpacity * 100);
+  elements.mapOpacity.value = String(percent);
+  elements.mapOpacityValue.textContent = `${percent}%`;
+
   const record = records.get(selectedId);
   elements.properties.hidden = !record;
   if (!record) return;
@@ -694,7 +766,8 @@ function viewPadding() {
   const tools = document.querySelector(".tools").getBoundingClientRect();
   const toolbar = document.querySelector(".toolbar").getBoundingClientRect();
   const layersPanel = document.getElementById("layers-panel").getBoundingClientRect();
-  const selection = elements.properties.hidden ? null : elements.properties.getBoundingClientRect();
+  const selectionCard = [elements.properties, elements.mapProperties].find((card) => !card.hidden);
+  const selection = selectionCard?.getBoundingClientRect() ?? null;
   if (window.matchMedia("(max-width: 860px)").matches) {
     // Layers at the bottom; the Selected shape card under the top bar.
     return {
@@ -741,6 +814,7 @@ function focusView() {
 }
 
 function selectFeature(id, moveToFeature = false) {
+  basemapSelected = false; // one selection at a time: a shape, or the Map row
   if (id !== selectedId) elements.featureName.blur();
   records.get(selectedId)?.layer.getElement()?.classList.remove("is-selected-shape");
   selectedId = records.has(id) ? id : null;
@@ -825,6 +899,8 @@ function loadProject(project) {
   setActiveLayer(findLayer(project.activeLayer)?.id ?? userLayers[0].id);
 
   setBasemap(project.basemap === "satellite" ? "satellite" : "streets");
+  setBasemapVisible(project.basemapVisible !== false);
+  setBasemapOpacity(Number.isFinite(project.basemapOpacity) ? project.basemapOpacity : 1);
 
   L.geoJSON(project.features, {
     pointToLayer: (_feature, latlng) => L.marker(latlng),
@@ -1037,6 +1113,12 @@ elements.featureName.addEventListener("input", () => {
   saveProject();
 });
 
+elements.mapOpacity.addEventListener("input", () => {
+  setBasemapOpacity(Number(elements.mapOpacity.value) / 100);
+  elements.mapOpacityValue.textContent = `${elements.mapOpacity.value}%`;
+  saveView();
+});
+
 elements.featureLayer.addEventListener("change", () => {
   moveFeatureToLayer(selectedId, elements.featureLayer.value);
 });
@@ -1067,13 +1149,18 @@ elements.deleteFeatureButton.addEventListener("click", () => {
   removeFeature(selectedId);
 });
 
+// Picking a background also shows the map if it was hidden.
 elements.streetsButton.addEventListener("click", () => {
   setBasemap("streets");
+  setBasemapVisible(true);
+  renderFeatureList();
   saveView();
 });
 
 elements.satelliteButton.addEventListener("click", () => {
   setBasemap("satellite");
+  setBasemapVisible(true);
+  renderFeatureList();
   saveView();
 });
 
