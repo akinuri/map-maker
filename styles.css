@@ -534,13 +534,13 @@ button svg .fill {
   opacity: 0.45;
 }
 
-/* The eye shows on hover (or focus), and always while the shape is hidden. */
-.feature-row .feature-visibility {
+/* Delete and eye show on hover (or focus); the eye also stays while the shape is hidden. */
+.feature-row .layer-action {
   opacity: 0;
 }
 
-.feature-row:hover .feature-visibility,
-.feature-row .feature-visibility:focus-visible,
+.feature-row:hover .layer-action,
+.feature-row .layer-action:focus-visible,
 .feature-row.is-hidden .feature-visibility {
   opacity: 1;
 }

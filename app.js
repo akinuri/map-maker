@@ -544,10 +544,12 @@ function renderFeatureItem(record, userLayer) {
     () => setFeatureVisible(record.id, record.hidden),
   );
 
+  const remove = iconButton("layer-action danger", "Delete shape", ICONS.trash, () => removeFeature(record.id));
+
   const row = document.createElement("div");
   row.className = `feature-row${record.hidden ? " is-hidden" : ""}`;
   row.draggable = true;
-  row.append(item, visibility);
+  row.append(item, visibility, remove); // same order as the layer row: eye, then delete
   row.addEventListener("dragstart", (event) => {
     draggedFeatureId = record.id;
     event.dataTransfer.effectAllowed = "move";
@@ -622,7 +624,7 @@ function renderLayer(userLayer) {
   const remove = iconButton("layer-action danger", "Delete layer", ICONS.trash, () => deleteLayer(userLayer.id));
   remove.disabled = userLayers.length === 1;
 
-  row.append(collapse, name, count, remove, visibility); // eye last: in line with the shapes' eyes
+  row.append(collapse, name, count, visibility, remove); // in line with the shapes' eye and delete
   section.append(row);
 
   if (!userLayer.collapsed) {
