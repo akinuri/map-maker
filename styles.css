@@ -412,6 +412,27 @@ button svg .fill {
   opacity: 0.4;
 }
 
+/* Tiny button before a colour picker: take the other colour (stroke <-> fill). */
+.panel .copy-color {
+  display: grid;
+  width: 22px;
+  height: 22px;
+  margin-left: auto;
+  padding: 0;
+  place-items: center;
+  border-radius: 5px;
+  color: var(--muted);
+}
+
+.panel .copy-color svg {
+  width: 14px;
+  height: 14px;
+}
+
+.panel .copy-color:hover:not(:disabled) {
+  color: var(--text);
+}
+
 .panel select {
   width: 150px;
   padding: 3px 5px;

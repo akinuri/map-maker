@@ -64,6 +64,8 @@ const elements = {
   featureFillColor: document.getElementById("feature-fill-color"),
   featureFillOpacity: document.getElementById("feature-fill-opacity"),
   featureFillOpacityValue: document.getElementById("feature-fill-opacity-value"),
+  strokeFromFill: document.getElementById("stroke-from-fill"),
+  fillFromStroke: document.getElementById("fill-from-stroke"),
   featureLayer: document.getElementById("feature-layer"),
   mapProperties: document.getElementById("map-properties"),
   mapOpacity: document.getElementById("map-opacity"),
@@ -365,6 +367,7 @@ function updateStyleInputs(record) {
   elements.featurePointColor.value = record.color;
   elements.featureColor.value = record.color;
   elements.featureStroke.hidden = !isArea;
+  elements.strokeFromFill.hidden = !isArea; // only areas have a fill to copy from
   elements.featureStroke.checked = record.stroke;
   elements.featureStroke.disabled = isArea && !record.fill;
   elements.strokeSection.disabled = !record.stroke; // keeps the legend's checkbox usable
@@ -1490,6 +1493,15 @@ elements.featureName.addEventListener("input", () => {
   renderFeatureList();
   saveProject();
 });
+
+// Copy buttons next to the colour pickers: take the other colour (applied like picking it).
+function copyColor(from, to) {
+  to.value = from.value;
+  to.dispatchEvent(new Event("input", { bubbles: true }));
+}
+
+elements.strokeFromFill.addEventListener("click", () => copyColor(elements.featureFillColor, elements.featureColor));
+elements.fillFromStroke.addEventListener("click", () => copyColor(elements.featureColor, elements.featureFillColor));
 
 // Double-click a slider: back to its default (data-default), applied like a drag would be.
 document.querySelectorAll('input[type="range"][data-default]').forEach((slider) => {

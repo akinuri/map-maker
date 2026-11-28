@@ -117,7 +117,13 @@
           <!-- Lines and areas. The legend's checkbox stays usable when the fieldset is disabled (off). -->
           <fieldset id="stroke-section" class="section">
             <legend><label class="check"><input id="feature-stroke" type="checkbox" checked /><span>Stroke</span></label></legend>
-            <label><span>Color</span><input id="feature-color" type="color" value="#5578e8" /></label>
+            <label>
+              <span>Color</span>
+              <button id="stroke-from-fill" type="button" class="copy-color" aria-label="Use the fill colour" title="Use the fill colour">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2" /><path d="M16 8V5.5A1.5 1.5 0 0 0 14.5 4h-9A1.5 1.5 0 0 0 4 5.5v9A1.5 1.5 0 0 0 5.5 16H8" /></svg>
+              </button>
+              <input id="feature-color" type="color" value="#5578e8" />
+            </label>
             <label>
               <span>Width</span>
               <input id="feature-stroke-width" type="range" min="1" max="12" step="1" value="3" data-default="3" title="Double-click to reset" />
@@ -133,7 +139,13 @@
           <!-- Areas only. -->
           <fieldset id="fill-section" class="section">
             <legend><label class="check"><input id="feature-fill" type="checkbox" checked /><span>Fill</span></label></legend>
-            <label><span>Color</span><input id="feature-fill-color" type="color" value="#5578e8" /></label>
+            <label>
+              <span>Color</span>
+              <button id="fill-from-stroke" type="button" class="copy-color" aria-label="Use the stroke colour" title="Use the stroke colour">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2" /><path d="M16 8V5.5A1.5 1.5 0 0 0 14.5 4h-9A1.5 1.5 0 0 0 4 5.5v9A1.5 1.5 0 0 0 5.5 16H8" /></svg>
+              </button>
+              <input id="feature-fill-color" type="color" value="#5578e8" />
+            </label>
             <label>
               <span>Opacity</span>
               <input id="feature-fill-opacity" type="range" min="0" max="100" step="1" value="18" data-default="18" title="Double-click to reset" />
