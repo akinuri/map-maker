@@ -1804,6 +1804,29 @@ elements.featureName.addEventListener("input", () => {
   saveProject();
 });
 
+// Right-click a colour picker: back to its default, applied like picking it (double-click can't be
+// used: the first click opens the picker). A shape's colours go to the New shapes defaults.
+const COLOR_DEFAULTS = {
+  "feature-color": () => defaultStyle.color,
+  "feature-point-color": () => defaultStyle.color,
+  "feature-fill-color": () => defaultStyle.fillColor,
+  "default-color": () => BUILTIN_STYLE.color,
+  "default-fill-color": () => BUILTIN_STYLE.fillColor,
+  "label-color": () => LABEL_DEFAULTS.color,
+  "background-color": () => DEFAULT_BACKGROUND,
+};
+
+document.querySelectorAll('input[type="color"]').forEach((picker) => {
+  picker.addEventListener("contextmenu", (event) => {
+    const reset = COLOR_DEFAULTS[picker.id];
+    if (!reset) return; // no default: keep the browser's menu
+    event.preventDefault();
+    if (picker.disabled || picker.matches(":disabled")) return; // e.g. its section is off
+    picker.value = reset();
+    picker.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+});
+
 // Copy buttons next to the colour pickers: take the other colour (applied like picking it).
 function copyColor(from, to) {
   to.value = from.value;

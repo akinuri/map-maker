@@ -124,7 +124,7 @@
           <label><span>Layer</span><select id="feature-layer"></select></label>
           <!-- Size / length / location, filled by updateMeasurements() in app.js. -->
           <dl id="feature-measurements" class="measurements"></dl>
-          <label id="point-color-row"><span>Color</span><input id="feature-point-color" type="color" value="#5578e8" /></label>
+          <label id="point-color-row"><span>Color</span><input id="feature-point-color" type="color" value="#5578e8" title="Right-click to reset" /></label>
 
           <!-- Lines and areas. The legend's checkbox stays usable when the fieldset is disabled (off). -->
           <fieldset id="stroke-section" class="section">
@@ -135,7 +135,7 @@
               <button id="stroke-from-fill" type="button" class="copy-color" aria-label="Use the fill colour" title="Use the fill colour">
                 <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2" /><path d="M16 8V5.5A1.5 1.5 0 0 0 14.5 4h-9A1.5 1.5 0 0 0 4 5.5v9A1.5 1.5 0 0 0 5.5 16H8" /></svg>
               </button>
-              <input id="feature-color" type="color" value="#5578e8" />
+              <input id="feature-color" type="color" value="#5578e8" title="Right-click to reset" />
             </label>
             <label>
               <span>Width</span>
@@ -157,7 +157,7 @@
               <button id="fill-from-stroke" type="button" class="copy-color" aria-label="Use the stroke colour" title="Use the stroke colour">
                 <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2" /><path d="M16 8V5.5A1.5 1.5 0 0 0 14.5 4h-9A1.5 1.5 0 0 0 4 5.5v9A1.5 1.5 0 0 0 5.5 16H8" /></svg>
               </button>
-              <input id="feature-fill-color" type="color" value="#5578e8" />
+              <input id="feature-fill-color" type="color" value="#5578e8" title="Right-click to reset" />
             </label>
             <label>
               <span>Opacity</span>
@@ -182,7 +182,7 @@
       <section id="background-properties" class="card" hidden>
         <div class="card-header"><span>Background</span></div>
         <div class="card-body">
-          <label><span>Color</span><input id="background-color" type="color" value="#eceae6" /></label>
+          <label><span>Color</span><input id="background-color" type="color" value="#eceae6" title="Right-click to reset" /></label>
         </div>
       </section>
     </aside>
@@ -210,7 +210,7 @@
               <input id="label-size" type="range" min="9" max="24" step="1" value="12" data-default="12" title="Double-click to reset" />
               <output id="label-size-value" for="label-size">12 px</output>
             </label>
-            <label><span>Color</span><input id="label-color" type="color" value="#1f2328" /></label>
+            <label><span>Color</span><input id="label-color" type="color" value="#1f2328" title="Right-click to reset" /></label>
             <label class="check"><input id="label-bold" type="checkbox" checked /><span>Bold</span></label>
             <label class="check"><input id="label-halo" type="checkbox" checked /><span>White outline</span></label>
           </fieldset>
@@ -218,7 +218,7 @@
           <!-- The style newly drawn (and unstyled imported) shapes start with. -->
           <fieldset id="defaults-section" class="section">
             <legend>New shapes</legend>
-            <label for="default-color" title="Also the colour of new points"><span>Stroke</span><input id="default-color" type="color" value="#5578e8" /></label>
+            <label for="default-color"><span>Stroke</span><input id="default-color" type="color" value="#5578e8" title="Also the colour of new points. Right-click to reset" /></label>
             <label>
               <span>Width</span>
               <input id="default-stroke-width" type="range" min="1" max="12" step="1" value="3" data-default="3" title="Double-click to reset" />
@@ -230,7 +230,7 @@
               <output id="default-stroke-opacity-value" for="default-stroke-opacity">90%</output>
             </label>
             <label class="check"><input id="default-fill" type="checkbox" checked /><span>Fill areas</span></label>
-            <label for="default-fill-color"><span>Fill</span><input id="default-fill-color" type="color" value="#5578e8" /></label>
+            <label for="default-fill-color"><span>Fill</span><input id="default-fill-color" type="color" value="#5578e8" title="Right-click to reset" /></label>
             <label>
               <span>Opacity</span>
               <input id="default-fill-opacity" type="range" min="0" max="100" step="1" value="18" data-default="18" title="Double-click to reset" />
@@ -261,7 +261,7 @@
       <div class="help-body">
         <section>
           <h3>Using the map</h3>
-          <p>Draw with Point, Line or Area on the left. Select a shape to rename or restyle it; use Move to drag shapes and Edit points to reshape them. Double-click a slider to reset it.</p>
+          <p>Draw with Point, Line or Area on the left. Select a shape to rename or restyle it; use Move to drag shapes and Edit points to reshape them. Double-click a slider or right-click a colour to reset it.</p>
           <p>New shapes go into the highlighted layer; click a layer to pick it, double-click its name to rename it. Move a shape to another layer by dragging it there or with Layer in the Selected shape card. Hidden layers stay hidden on the map but keep their shapes.</p>
           <p>Changes are saved in this browser. GeoJSON export backs up shapes, not the background or map view; each shape's layer is saved as its <code>mapLayer</code> property. Import adds shapes to the current map, into the layer named by <code>mapLayer</code> (created if missing), else into the highlighted layer. Point, LineString, and Polygon geometries (including their Multi- forms, except MultiPoint) are supported; other features are skipped.</p>
         </section>
