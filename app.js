@@ -4,9 +4,13 @@ const DEFAULT_COLOR = "#5578e8";
 const DEFAULT_BACKGROUND = "#eceae6"; // --bg in styles.css
 const map = L.map("map", { zoomControl: false }).setView([20, 0], 2);
 L.control.zoom({ position: "bottomright" }).addTo(map); // top left is taken by the tool bar
-// User layers, in list order. Each has a Leaflet feature group that is on the map while visible.
+// User layers. Each has a Leaflet feature group that is on the map while visible.
 const userLayers = [];
 const records = new Map();
+// Shapes outside any layer (layerId null) live here; always on the map.
+const looseGroup = L.featureGroup().addTo(map);
+// The top level of the list, top first: layers and loose shapes ({ kind: "layer" | "shape", id }).
+let rootOrder = [];
 const basemaps = {
   streets: L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
     maxZoom: 19,
@@ -333,20 +337,23 @@ async function searchPlace(query) {
   }
 }
 
-// All shapes, in layer order. Each feature carries its layer's name as `mapLayer` (not `layer`,
-// which OSM data uses for bridge / tunnel levels); the saved project also keeps the layer's id.
+// All shapes in list order (top first). A shape in a layer carries the layer's name as `mapLayer`
+// (not `layer`, which OSM data uses for bridge / tunnel levels); the saved project also keeps the
+// layer's id (null for a shape outside layers).
 function getGeoJSON(forStorage = false) {
   return {
     type: "FeatureCollection",
-    features: userLayers.flatMap((userLayer) => layerShapes(userLayer.id).map((record) => {
+    features: orderedShapes().map((record) => {
+      const userLayer = findLayer(record.layerId);
       const feature = record.layer.toGeoJSON();
-      feature.properties = { ...feature.properties, mapLayer: userLayer.name };
+      feature.properties = { ...feature.properties };
+      if (userLayer) feature.properties.mapLayer = userLayer.name;
       if (forStorage) {
-        feature.properties.layerId = userLayer.id;
+        feature.properties.layerId = userLayer ? userLayer.id : null;
         if (record.hidden) feature.properties.mapHidden = true;
       }
       return feature;
-    })),
+    }),
   };
 }
 
@@ -367,6 +374,7 @@ function saveProject() {
           center: [center.lat, center.lng],
           zoom: map.getZoom(),
           layers: userLayers.map(({ id, name, visible, collapsed }) => ({ id, name, visible, collapsed })),
+          root: rootOrder,
           activeLayer: activeLayerId,
           features: getGeoJSON(true),
         }),
@@ -481,14 +489,41 @@ function activeLayer() {
   return findLayer(activeLayerId) ?? userLayers[0];
 }
 
+// A layer's shapes, top first (their order in `records`).
 function layerShapes(layerId) {
   return Array.from(records.values()).filter((record) => record.layerId === layerId);
+}
+
+// Every shape in list order: the top level (rootOrder), with each layer's shapes in its place.
+function orderedShapes() {
+  return rootOrder.flatMap((entry) => {
+    if (entry.kind === "layer") return layerShapes(entry.id);
+    return records.has(entry.id) ? [records.get(entry.id)] : [];
+  });
+}
+
+// The Leaflet group a shape belongs in, and whether its container is shown.
+function containerGroup(record) {
+  return record.layerId ? findLayer(record.layerId)?.group : looseGroup;
+}
+
+function containerVisible(record) {
+  return record.layerId ? findLayer(record.layerId)?.visible === true : true;
+}
+
+function rootIndex(kind, id) {
+  return rootOrder.findIndex((entry) => entry.kind === kind && entry.id === id);
+}
+
+function removeFromRoot(kind, id) {
+  rootOrder = rootOrder.filter((entry) => !(entry.kind === kind && entry.id === id));
 }
 
 function createLayer(name, { id = createId(), visible = true, collapsed = false } = {}) {
   const userLayer = { id, name, visible, collapsed, group: L.featureGroup() };
   if (visible) userLayer.group.addTo(map);
   userLayers.push(userLayer);
+  rootOrder.push({ kind: "layer", id });
   return userLayer;
 }
 
@@ -550,14 +585,21 @@ function deleteLayer(id) {
   if (!records.has(selectedId)) selectedId = null;
   map.removeLayer(userLayer.group);
   userLayers.splice(index, 1);
+  removeFromRoot("layer", id);
   renderFeatureList();
   if (activeLayerId === id) setActiveLayer(userLayers[Math.min(index, userLayers.length - 1)].id);
   saveProject();
 }
 
-// List order is drawing order: the top of the list is in front. `records` keeps that order
-// (a layer's shapes are its records in Map order).
+// List order is drawing order: the top of the list is in front. Inside a layer, `records` keeps the
+// order (a layer's shapes are its records in Map order); at the top level, `rootOrder` does.
+// `index` is the position in that list without the shape itself (0 = top).
 function placeRecord(record, layerId, index) {
+  removeFromRoot("shape", record.id);
+  if (!layerId) {
+    rootOrder.splice(Math.max(0, Math.min(index, rootOrder.length)), 0, { kind: "shape", id: record.id });
+    return;
+  }
   const others = layerShapes(layerId).filter((other) => other !== record);
   const entries = Array.from(records.values()).filter((other) => other !== record);
   const anchor = others[index]; // goes before this one
@@ -571,45 +613,43 @@ function placeRecord(record, layerId, index) {
 // Puts the shapes' SVG / marker stacking in list order (bottom of the list first, so the top ends in front).
 function applyDrawOrder() {
   let rank = 0;
-  [...userLayers].reverse().forEach((userLayer) => {
-    layerShapes(userLayer.id).reverse().forEach((record) => {
-      rank += 1;
-      if (record.layer instanceof L.Marker) record.layer.setZIndexOffset(rank * 10000);
-      else if (map.hasLayer(record.layer)) record.layer.bringToFront();
-    });
+  [...orderedShapes()].reverse().forEach((record) => {
+    rank += 1;
+    if (record.layer instanceof L.Marker) record.layer.setZIndexOffset(rank * 10000);
+    else if (map.hasLayer(record.layer)) record.layer.bringToFront();
   });
 }
 
-// Moves a shape to a position (`index` in the target layer's list; 0 = top) in the same or another layer.
+// Moves a shape to a position (`index` in the target list; 0 = top) in a layer, or out of layers
+// (`layerId` null: the top level).
 function moveFeatureToLayer(featureId, layerId, index = 0) {
   const record = records.get(featureId);
-  const target = findLayer(layerId);
-  if (!record || !target) return;
-  if (record.layerId !== layerId) {
-    findLayer(record.layerId)?.group.removeLayer(record.layer);
-    record.layerId = layerId;
-    if (!record.hidden) target.group.addLayer(record.layer);
-    if (!target.visible) setLayerVisible(layerId, true); // show where it went
+  const target = layerId ? findLayer(layerId) : null;
+  if (!record || (layerId && !target)) return;
+  if (record.layerId !== (layerId || null)) {
+    containerGroup(record)?.removeLayer(record.layer);
+    record.layerId = layerId || null;
+    if (!record.hidden) containerGroup(record).addLayer(record.layer);
+    if (target && !target.visible) setLayerVisible(layerId, true); // show where it went
     if (!record.hidden) applyInteractionMode(record.layer);
     if (record.id === selectedId) record.layer.getElement()?.classList.add("is-selected-shape");
   }
-  placeRecord(record, layerId, index);
+  placeRecord(record, record.layerId, index);
   renderFeatureList();
   saveProject();
 }
 
-// A hidden shape stays in its layer's list but is taken out of the layer's group (off the map).
+// A hidden shape stays in the list but is taken out of its layer's (or the loose) group: off the map.
 function setFeatureVisible(id, visible) {
   const record = records.get(id);
   if (!record || record.hidden === !visible) return;
   record.hidden = !visible;
-  const userLayer = findLayer(record.layerId);
   if (visible) {
-    userLayer?.group.addLayer(record.layer);
-    if (userLayer?.visible) applyInteractionMode(record.layer);
+    containerGroup(record)?.addLayer(record.layer);
+    if (containerVisible(record)) applyInteractionMode(record.layer);
   } else {
     record.layer.getElement()?.classList.remove("is-selected-shape");
-    userLayer?.group.removeLayer(record.layer);
+    containerGroup(record)?.removeLayer(record.layer);
     if (selectedId === id) selectedId = null;
   }
   renderFeatureList();
@@ -660,7 +700,7 @@ function renderFeatureItem(record, userLayer) {
   item.append(iconContainer, name); // the icon shows the kind
   item.addEventListener("click", () => {
     // Selecting shows it, wherever it was hidden.
-    if (!userLayer.visible) setLayerVisible(userLayer.id, true);
+    if (userLayer && !userLayer.visible) setLayerVisible(userLayer.id, true);
     if (record.hidden) setFeatureVisible(record.id, true);
     selectFeature(record.id, true);
   });
@@ -682,13 +722,15 @@ function renderFeatureItem(record, userLayer) {
     draggedFeatureId = record.id;
     event.dataTransfer.effectAllowed = "move";
     event.dataTransfer.setData("text/plain", record.name);
+    elements.featureList.classList.add("is-dragging"); // shows the "out of layers" drop area
   });
   row.addEventListener("dragend", () => {
     draggedFeatureId = null;
+    elements.featureList.classList.remove("is-dragging");
     clearDropMarks();
   });
 
-  // Drop on a shape: above or below it (by which half the pointer is in), in its layer.
+  // Drop on a shape: above or below it (by which half the pointer is in), in its layer or at the top level.
   const dropAfter = (event) => {
     const rect = row.getBoundingClientRect();
     return event.clientY > rect.top + rect.height / 2;
@@ -706,12 +748,25 @@ function renderFeatureItem(record, userLayer) {
     event.preventDefault();
     event.stopPropagation();
     const dragged = draggedFeatureId;
+    const after = dropAfter(event) ? 1 : 0;
     clearDropMarks();
-    const others = layerShapes(userLayer.id).filter((other) => other.id !== dragged);
-    const index = others.findIndex((other) => other.id === record.id) + (dropAfter(event) ? 1 : 0);
-    moveFeatureToLayer(dragged, userLayer.id, index);
+    if (userLayer) {
+      const others = layerShapes(userLayer.id).filter((other) => other.id !== dragged);
+      moveFeatureToLayer(dragged, userLayer.id, others.findIndex((other) => other.id === record.id) + after);
+    } else {
+      const others = rootOrder.filter((entry) => !(entry.kind === "shape" && entry.id === dragged));
+      const at = others.findIndex((entry) => entry.kind === "shape" && entry.id === record.id) + after;
+      moveFeatureToLayer(dragged, null, at);
+    }
   });
   return row;
+}
+
+// Top-level position just before an item (`kind`, `id`), not counting the dragged shape.
+function rootDropIndex(kind, id) {
+  return rootOrder
+    .filter((entry) => !(entry.kind === "shape" && entry.id === draggedFeatureId))
+    .findIndex((entry) => entry.kind === kind && entry.id === id);
 }
 
 function clearDropMarks() {
@@ -798,28 +853,65 @@ function renderLayer(userLayer) {
     section.append(list);
   }
 
-  // Drop a dragged shape elsewhere on a layer (its row, an empty layer) to move it to the top.
+  // Drop a dragged shape on a layer (its row, an empty layer) to move it to the layer's top; on the
+  // upper part of the layer's row, to put it out of layers, just above this layer.
+  const aboveLayer = (event) => {
+    const rect = row.getBoundingClientRect();
+    return event.clientY >= rect.top && event.clientY < rect.top + rect.height * 0.35;
+  };
   section.addEventListener("dragover", (event) => {
     if (!draggedFeatureId) return;
     event.preventDefault();
     event.dataTransfer.dropEffect = "move";
     clearDropMarks();
-    section.classList.add("is-drop-target");
+    section.classList.add(aboveLayer(event) ? "is-drop-before" : "is-drop-target");
   });
   section.addEventListener("dragleave", (event) => {
-    if (!section.contains(event.relatedTarget)) section.classList.remove("is-drop-target");
+    if (!section.contains(event.relatedTarget)) section.classList.remove("is-drop-target", "is-drop-before");
   });
   section.addEventListener("drop", (event) => {
     event.preventDefault();
-    section.classList.remove("is-drop-target");
-    if (draggedFeatureId) moveFeatureToLayer(draggedFeatureId, userLayer.id, 0);
+    clearDropMarks();
+    if (!draggedFeatureId) return;
+    if (aboveLayer(event)) moveFeatureToLayer(draggedFeatureId, null, rootDropIndex("layer", userLayer.id));
+    else moveFeatureToLayer(draggedFeatureId, userLayer.id, 0);
   });
   return section;
 }
 
+// Shown while dragging a shape: drop here to take it out of layers, at the bottom of the top level.
+function renderRootDropZone() {
+  const zone = document.createElement("div");
+  zone.className = "root-drop";
+  zone.textContent = "Drop here to take it out of layers";
+  zone.addEventListener("dragover", (event) => {
+    if (!draggedFeatureId) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = "move";
+    clearDropMarks();
+    zone.classList.add("is-drop-target");
+  });
+  zone.addEventListener("dragleave", () => zone.classList.remove("is-drop-target"));
+  zone.addEventListener("drop", (event) => {
+    event.preventDefault();
+    clearDropMarks();
+    if (draggedFeatureId) moveFeatureToLayer(draggedFeatureId, null, rootOrder.length);
+  });
+  return zone;
+}
+
+function renderRootItem(entry) {
+  if (entry.kind === "layer") {
+    const userLayer = findLayer(entry.id);
+    return userLayer ? [renderLayer(userLayer)] : [];
+  }
+  const record = records.get(entry.id);
+  return record ? [renderFeatureItem(record, null)] : [];
+}
+
 function renderFeatureList() {
   elements.featureList.querySelectorAll("*").forEach((el) => el._tippy?.destroy());
-  elements.featureList.replaceChildren(...userLayers.map(renderLayer));
+  elements.featureList.replaceChildren(...rootOrder.flatMap(renderRootItem), renderRootDropZone());
 
   if (records.size === 0) {
     const emptyState = document.createElement("div");
@@ -853,8 +945,11 @@ function updateProperties() {
   if (!record) return;
   if (document.activeElement !== elements.featureName) elements.featureName.value = record.name;
   elements.featureColor.value = record.color;
-  elements.featureLayer.replaceChildren(...userLayers.map((userLayer) => new Option(userLayer.name, userLayer.id)));
-  elements.featureLayer.value = record.layerId;
+  elements.featureLayer.replaceChildren(
+    new Option("None", ""),
+    ...userLayers.map((userLayer) => new Option(userLayer.name, userLayer.id)),
+  );
+  elements.featureLayer.value = record.layerId ?? "";
 }
 
 // Map padding that keeps framed shapes clear of the floating bars and cards.
@@ -904,7 +999,7 @@ function focusView() {
   const selected = records.get(selectedId);
   const shapes = selected
     ? [selected]
-    : Array.from(records.values()).filter((record) => !record.hidden && findLayer(record.layerId)?.visible);
+    : Array.from(records.values()).filter((record) => !record.hidden && containerVisible(record));
   if (!frameLayers(shapes.map((record) => record.layer))) {
     showStatus(elements.locationStatus, "Nothing to focus on: there are no visible shapes.");
   }
@@ -929,8 +1024,9 @@ function selectFeature(id, moveToFeature = false) {
   renderFeatureList();
 }
 
-// Adds a shape to a user layer (the active one if `layerId` is unknown).
-function addFeature(layer, properties = {}, layerId = null) {
+// Adds a shape to a user layer: `layerId` null puts it out of layers (at the bottom of the top
+// level); undefined or unknown means the active layer.
+function addFeature(layer, properties = {}, layerId = undefined) {
   // Layer and visibility live on the record, not in the stored properties.
   const { layerId: _savedLayerId, mapLayer: _layerName, mapHidden, ...ownProperties } = properties;
   const hidden = mapHidden === true;
@@ -940,18 +1036,19 @@ function addFeature(layer, properties = {}, layerId = null) {
   const name = typeof properties.name === "string" && properties.name.trim()
     ? properties.name.trim().slice(0, 80)
     : `${kind} ${++featureNumber}`;
-  const userLayer = findLayer(layerId) ?? activeLayer();
+  const userLayer = layerId === null ? null : findLayer(layerId) ?? activeLayer();
 
   featureNumber = Math.max(featureNumber, Number(name.match(/\d+$/)?.[0]) || 0);
-  const record = { id, kind, color, name, layer, layerId: userLayer.id, hidden, properties: ownProperties };
+  const record = { id, kind, color, name, layer, layerId: userLayer?.id ?? null, hidden, properties: ownProperties };
   records.set(id, record);
+  if (!userLayer) rootOrder.push({ kind: "shape", id });
   updateFeatureProperties(record);
   setLayerColor(layer, color);
-  if (hidden) userLayer.group.removeLayer(layer); // Geoman may have put a new shape there already
-  else userLayer.group.addLayer(layer);
+  if (hidden) containerGroup(record).removeLayer(layer); // Geoman may have put a new shape there already
+  else containerGroup(record).addLayer(layer);
   layer.on("click", () => selectFeature(id));
   layer.on("pm:edit pm:dragend pm:markerdragend", saveProject);
-  if (userLayer.visible && !hidden) applyInteractionMode(layer);
+  if (containerVisible(record) && !hidden) applyInteractionMode(layer);
   renderFeatureList();
   return record;
 }
@@ -959,8 +1056,9 @@ function addFeature(layer, properties = {}, layerId = null) {
 function removeFeature(id) {
   const record = records.get(id);
   if (!record) return;
-  findLayer(record.layerId)?.group.removeLayer(record.layer);
+  containerGroup(record)?.removeLayer(record.layer);
   records.delete(id);
+  removeFromRoot("shape", id);
   if (selectedId === id) selectedId = null;
   renderFeatureList();
   saveProject();
@@ -970,6 +1068,8 @@ function removeFeature(id) {
 function resetLayers(savedLayers = []) {
   userLayers.forEach((userLayer) => map.removeLayer(userLayer.group));
   userLayers.length = 0;
+  looseGroup.clearLayers();
+  rootOrder = [];
   savedLayers.forEach((saved) => {
     if (typeof saved?.id !== "string" || typeof saved.name !== "string" || findLayer(saved.id)) return;
     createLayer(saved.name.slice(0, 40) || nextLayerName(), {
@@ -1008,6 +1108,20 @@ function loadProject(project) {
     },
     onEachFeature: (feature, layer) => addFeature(layer, feature.properties || {}, feature.properties?.layerId),
   });
+
+  // The saved top-level order (layers and loose shapes); anything it misses keeps its place after.
+  if (Array.isArray(project.root)) {
+    const saved = [];
+    project.root.forEach((entry) => {
+      const known = entry?.kind === "layer" ? findLayer(entry.id)
+        : entry?.kind === "shape" ? records.get(entry.id)?.layerId === null : false;
+      if (known && !saved.some((other) => other.kind === entry.kind && other.id === entry.id)) {
+        saved.push({ kind: entry.kind, id: entry.id });
+      }
+    });
+    const rest = rootOrder.filter((entry) => !saved.some((other) => other.kind === entry.kind && other.id === entry.id));
+    rootOrder = [...saved, ...rest];
+  }
 
   if (
     Array.isArray(project.center) &&
