@@ -693,14 +693,29 @@ function updateProperties() {
 function viewPadding() {
   const tools = document.querySelector(".tools").getBoundingClientRect();
   const toolbar = document.querySelector(".toolbar").getBoundingClientRect();
-  const panel = document.querySelector(".panel").getBoundingClientRect();
-  const bottomSheet = window.matchMedia("(max-width: 860px)").matches; // cards at the bottom
+  const layersPanel = document.getElementById("layers-panel").getBoundingClientRect();
+  const selection = elements.properties.hidden ? null : elements.properties.getBoundingClientRect();
+  if (window.matchMedia("(max-width: 860px)").matches) {
+    // Layers at the bottom; the Selected shape card under the top bar.
+    return {
+      paddingTopLeft: [tools.right + 16, Math.max(toolbar.bottom, selection?.bottom ?? 0) + 16],
+      paddingBottomRight: [16, window.innerHeight - layersPanel.top + 16],
+    };
+  }
+  const cardsLeft = Math.min(layersPanel.left + 12, selection?.left ?? Infinity); // the panel has 12px padding
   return {
     paddingTopLeft: [tools.right + 16, toolbar.bottom + 16],
-    paddingBottomRight: bottomSheet
-      ? [16, window.innerHeight - panel.top + 16]
-      : [window.innerWidth - panel.left + 4, 32],
+    paddingBottomRight: [window.innerWidth - cardsLeft + 16, 32],
   };
+}
+
+// The Selected shape card sits level with the Layers card, unless the top bar reaches over its
+// column (narrower windows): then it goes below the top bar.
+function placeSelectionPanel() {
+  const toolbar = document.querySelector(".toolbar").getBoundingClientRect();
+  const column = document.getElementById("selection-panel").getBoundingClientRect();
+  const overlaps = toolbar.right + 12 > column.left + 12;
+  document.documentElement.style.setProperty("--selection-top", overlaps ? `${toolbar.bottom}px` : "0px");
 }
 
 // Zooms to show the given shapes (Leaflet layers); false if there are none.
@@ -1101,6 +1116,8 @@ elements.aboutButton.addEventListener("click", () => {
 elements.tipsButton.addEventListener("click", () => setAllTips(!shownTips));
 elements.focusButton.addEventListener("click", focusView);
 window.addEventListener("resize", refreshAllTips);
+window.addEventListener("resize", placeSelectionPanel);
+placeSelectionPanel();
 document.addEventListener("click", (event) => {
   if (!event.target.closest?.("#tips-button")) refreshAllTips();
 });

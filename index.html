@@ -100,7 +100,8 @@
       </div>
     </header>
 
-    <aside class="panel" aria-label="Shapes">
+    <!-- Selected shape: its own column left of the Layers card, so selecting doesn't shift the list. -->
+    <aside id="selection-panel" class="panel selection" aria-label="Selected shape">
       <section id="properties" class="card" hidden>
         <div class="card-header">
           <span>Selected shape</span>
@@ -114,7 +115,9 @@
           <label><span>Layer</span><select id="feature-layer"></select></label>
         </div>
       </section>
+    </aside>
 
+    <aside id="layers-panel" class="panel" aria-label="Layers">
       <details class="card" open>
         <summary>
           <span>Layers</span>

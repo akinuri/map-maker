@@ -214,6 +214,13 @@ button svg .fill {
   scrollbar-color: rgba(43, 45, 49, 0.3) transparent;
 }
 
+/* Selected shape card: a column left of the Layers card (12px apart). Level with the Layers
+   card, or below the top bar when they would overlap (--selection-top, set in app.js). */
+.panel.selection {
+  top: var(--selection-top, 0px);
+  right: calc(var(--card-w) + 12px);
+}
+
 /* Clicks in the padding around the cards reach the map. */
 .panel {
   pointer-events: none;
@@ -843,6 +850,15 @@ button svg .fill {
     width: auto;
     max-height: 40%;
     padding: 12px 8px 8px;
+  }
+
+  /* Selected shape: under the top bar, right of the tool bar. */
+  .panel.selection {
+    top: 54px;
+    right: 0;
+    bottom: auto;
+    max-height: 35%;
+    padding: 4px 8px 12px;
   }
 
   .status-stack {
