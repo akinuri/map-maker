@@ -1,4 +1,5 @@
 const STORAGE_KEY = "mapmaker.project.v1";
+const BACKUP_KEY = `${STORAGE_KEY}.unreadable-backup`;
 const DEFAULT_COLOR = "#5578e8";
 const map = L.map("map", { zoomControl: true }).setView([20, 0], 2);
 const featureGroup = L.featureGroup().addTo(map);
@@ -389,13 +390,25 @@ function loadProject(project) {
 }
 
 function restoreProject() {
+  let saved = null;
   try {
-    const saved = localStorage.getItem(STORAGE_KEY);
+    saved = localStorage.getItem(STORAGE_KEY);
     if (!saved) return;
     loadProject(JSON.parse(saved));
   } catch (error) {
     console.error("Could not restore the saved map.", error);
-    setStatus("Could not load the saved map. Check browser storage before making changes.");
+    let backedUp = false;
+    try {
+      if (saved) {
+        localStorage.setItem(BACKUP_KEY, saved);
+        backedUp = true;
+      }
+    } catch (backupError) {
+      console.error("Could not back up the unreadable saved map.", backupError);
+    }
+    setStatus(backedUp
+      ? `Could not load the saved map. A copy was kept in browser storage as "${BACKUP_KEY}".`
+      : "Could not load the saved map. Check browser storage before making changes.");
   }
 }
 
