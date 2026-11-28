@@ -120,12 +120,12 @@
             <label><span>Color</span><input id="feature-color" type="color" value="#5578e8" /></label>
             <label>
               <span>Width</span>
-              <input id="feature-stroke-width" type="range" min="1" max="12" step="1" value="3" />
+              <input id="feature-stroke-width" type="range" min="1" max="12" step="1" value="3" data-default="3" title="Double-click to reset" />
               <output id="feature-stroke-width-value" for="feature-stroke-width">3 px</output>
             </label>
             <label>
               <span>Opacity</span>
-              <input id="feature-stroke-opacity" type="range" min="0" max="100" step="1" value="90" />
+              <input id="feature-stroke-opacity" type="range" min="0" max="100" step="1" value="90" data-default="90" title="Double-click to reset" />
               <output id="feature-stroke-opacity-value" for="feature-stroke-opacity">90%</output>
             </label>
           </fieldset>
@@ -136,7 +136,7 @@
             <label><span>Color</span><input id="feature-fill-color" type="color" value="#5578e8" /></label>
             <label>
               <span>Opacity</span>
-              <input id="feature-fill-opacity" type="range" min="0" max="100" step="1" value="18" />
+              <input id="feature-fill-opacity" type="range" min="0" max="100" step="1" value="18" data-default="18" title="Double-click to reset" />
               <output id="feature-fill-opacity-value" for="feature-fill-opacity">18%</output>
             </label>
           </fieldset>
@@ -148,7 +148,7 @@
         <div class="card-body">
           <label>
             <span>Opacity</span>
-            <input id="map-opacity" type="range" min="0" max="100" step="5" value="100" />
+            <input id="map-opacity" type="range" min="0" max="100" step="5" value="100" data-default="100" title="Double-click to reset" />
             <output id="map-opacity-value" for="map-opacity">100%</output>
           </label>
         </div>
@@ -190,7 +190,7 @@
       <div class="help-body">
         <section>
           <h3>Using the map</h3>
-          <p>Draw with Point, Line or Area on the left. Select a shape to rename or recolor it; use Move to drag shapes and Edit points to reshape them.</p>
+          <p>Draw with Point, Line or Area on the left. Select a shape to rename or restyle it; use Move to drag shapes and Edit points to reshape them. Double-click a slider to reset it.</p>
           <p>New shapes go into the highlighted layer; click a layer to pick it, double-click its name to rename it. Move a shape to another layer by dragging it there or with Layer in the Selected shape card. Hidden layers stay hidden on the map but keep their shapes.</p>
           <p>Changes are saved in this browser. GeoJSON export backs up shapes, not the background or map view; each shape's layer is saved as its <code>mapLayer</code> property. Import adds shapes to the current map, into the layer named by <code>mapLayer</code> (created if missing), else into the highlighted layer. Point, LineString, and Polygon geometries (including their Multi- forms, except MultiPoint) are supported; other features are skipped.</p>
         </section>

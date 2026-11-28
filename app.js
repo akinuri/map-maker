@@ -1491,6 +1491,15 @@ elements.featureName.addEventListener("input", () => {
   saveProject();
 });
 
+// Double-click a slider: back to its default (data-default), applied like a drag would be.
+document.querySelectorAll('input[type="range"][data-default]').forEach((slider) => {
+  slider.addEventListener("dblclick", () => {
+    if (slider.disabled) return;
+    slider.value = slider.dataset.default;
+    slider.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+});
+
 elements.mapOpacity.addEventListener("input", () => {
   setBasemapOpacity(Number(elements.mapOpacity.value) / 100);
   elements.mapOpacityValue.textContent = `${elements.mapOpacity.value}%`;
