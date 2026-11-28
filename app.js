@@ -317,7 +317,7 @@ function selectFeature(id, moveToFeature = false) {
   if (moveToFeature && selectedId) {
     const layer = records.get(selectedId).layer;
     if (layer.getBounds) {
-      map.fitBounds(layer.getBounds(), { maxZoom: 15, padding: [40, 40] });
+      map.fitBounds(layer.getBounds(), { maxZoom: Math.max(map.getZoom(), 15), padding: [40, 40] });
     } else {
       map.flyTo(layer.getLatLng(), Math.max(map.getZoom(), 14));
     }
