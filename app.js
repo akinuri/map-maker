@@ -1,7 +1,8 @@
 const STORAGE_KEY = "mapmaker.project.v1";
 const BACKUP_KEY = `${STORAGE_KEY}.unreadable-backup`;
 const DEFAULT_COLOR = "#5578e8";
-const map = L.map("map", { zoomControl: true }).setView([20, 0], 2);
+const map = L.map("map", { zoomControl: false }).setView([20, 0], 2);
+L.control.zoom({ position: "bottomright" }).addTo(map); // top left is taken by the tool bar
 const featureGroup = L.featureGroup().addTo(map);
 const records = new Map();
 const basemaps = {
@@ -53,23 +54,46 @@ const elements = {
   aboutCloseButton: document.getElementById("about-close-button"),
 };
 
-if (typeof tippy === "function") {
-  tippy(elements.findMeButton, {
-    content: "Find my location",
-    delay: [350, 0],
-    placement: "right",
-  });
-  tippy(elements.aboutButton, {
-    content: "Help and credits",
-    delay: [350, 0],
-    placement: "right",
-  });
-  tippy(elements.deleteFeatureButton, {
-    content: "Delete shape",
-    delay: [350, 0],
-    placement: "right",
+const statusTimers = new Map();
+
+function escapeHTML(text) {
+  return text.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+}
+
+// A trailing "(Del)" in a title is shown as a key badge.
+function tooltipContent(text) {
+  const match = text.match(/^(.*?)\s*\(([A-Za-z0-9+]{1,12})\)$/);
+  if (!match) return escapeHTML(text);
+  return `<span>${escapeHTML(match[1])}</span><kbd>${escapeHTML(match[2])}</kbd>`;
+}
+
+// Styled tooltips for every control with a title, placed away from the edge it sits on.
+function initTooltips() {
+  if (typeof tippy !== "function") return; // CDN unavailable: native title tooltips remain
+  document.querySelectorAll("[title]").forEach((el) => {
+    const text = el.getAttribute("title");
+    el.removeAttribute("title");
+    tippy(el, {
+      content: tooltipContent(text),
+      allowHTML: true, // escaped in tooltipContent
+      theme: "app",
+      placement: el.closest(".tools") ? "right" : el.closest(".panel") ? "left" : "bottom",
+      delay: [350, 0],
+      offset: [0, 8],
+      touch: false,
+    });
   });
 }
+
+// Shows a message in the bottom status area; it clears itself after a while.
+function showStatus(el, message, isError = false) {
+  window.clearTimeout(statusTimers.get(el));
+  el.textContent = message;
+  el.classList.toggle("is-error", isError);
+  if (message) statusTimers.set(el, window.setTimeout(() => { el.textContent = ""; }, isError ? 10000 : 5000));
+}
+
+initTooltips();
 
 function isValidColor(color) {
   return /^#[0-9a-f]{6}$/i.test(color);
@@ -140,8 +164,7 @@ function setBasemap(name) {
 }
 
 function setLocationStatus(message, isError = false) {
-  elements.locationStatus.textContent = message;
-  elements.locationStatus.classList.toggle("is-error", isError);
+  showStatus(elements.locationStatus, message, isError);
 }
 
 function parseCoordinates(query) {
@@ -265,7 +288,7 @@ function renderFeatureList() {
     const emptyState = document.createElement("div");
     emptyState.className = "empty-state";
     emptyState.innerHTML =
-      '<span class="empty-state-icon" aria-hidden="true">＋</span><p>Your map is empty</p><span>Add a point, line, or area to get started.</span>';
+      "<p>Your map is empty</p><span>Pick Point, Line or Area on the left to start.</span>";
     elements.featureList.append(emptyState);
     elements.properties.hidden = true;
     return;
@@ -453,8 +476,7 @@ function validFeature(feature) {
 }
 
 async function importGeoJSON(file) {
-  elements.fileStatus.textContent = "";
-  elements.fileStatus.classList.remove("is-error");
+  showStatus(elements.fileStatus, "");
   try {
     const data = JSON.parse(await file.text());
     const features = data?.type === "FeatureCollection" ? data.features :
@@ -479,14 +501,13 @@ async function importGeoJSON(file) {
       addFeature(layer, properties);
     });
     saveProject();
-    elements.fileStatus.textContent = `Imported ${layers.length} shape${layers.length === 1 ? "" : "s"}.` +
-      (skipped ? ` Skipped ${skipped} invalid or unsupported feature${skipped === 1 ? "" : "s"}.` : "");
+    showStatus(elements.fileStatus, `Imported ${layers.length} shape${layers.length === 1 ? "" : "s"}.` +
+      (skipped ? ` Skipped ${skipped} invalid or unsupported feature${skipped === 1 ? "" : "s"}.` : ""));
   } catch (error) {
     console.error("Could not import GeoJSON.", error);
-    elements.fileStatus.textContent = error instanceof SyntaxError
+    showStatus(elements.fileStatus, error instanceof SyntaxError
       ? "Could not import: the file is not valid JSON."
-      : `Could not import: ${error.message}`;
-    elements.fileStatus.classList.add("is-error");
+      : `Could not import: ${error.message}`, true);
   }
 }
 
