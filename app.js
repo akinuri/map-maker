@@ -50,6 +50,7 @@ const elements = {
   locationStatus: document.getElementById("location-status"),
   findMeButton: document.getElementById("find-me-button"),
   aboutButton: document.getElementById("about-button"),
+  tipsButton: document.getElementById("tips-button"),
   aboutDialog: document.getElementById("about-dialog"),
   aboutCloseButton: document.getElementById("about-close-button"),
 };
@@ -67,17 +68,79 @@ function tooltipContent(text) {
   return `<span>${escapeHTML(match[1])}</span><kbd>${escapeHTML(match[2])}</kbd>`;
 }
 
+// Short form for showing all tooltips at once (full texts would pile up): the control's name
+// (aria-label, else the title up to the first ":") and its key badge.
+function shortTooltipContent(el) {
+  const text = el._tipText;
+  const key = text.match(/\(([A-Za-z0-9+]{1,12})\)$/)?.[1];
+  const name = el.getAttribute("aria-label") || text.split(/[:(]/)[0].trim();
+  return tooltipContent(key ? `${name} (${key})` : name);
+}
+
+let shownTips = null; // the tooltips shown by showAllTips, or null
+
+// Shows every visible control's tooltip at once in short form (on), or goes back to hover
+// tooltips (off). Returns whether they're shown.
+function showAllTips(on) {
+  for (const tip of shownTips ?? []) {
+    // Restore the full text only once hidden, or it flashes in a jumping box while fading.
+    const restore = () => {
+      tip.setContent(tooltipContent(tip.reference._tipText));
+      tip.setProps({ offset: [0, 8], onHidden() {} });
+    };
+    tip.setProps({ trigger: "mouseenter focus", hideOnClick: true, onHidden: restore });
+    if (tip.state.isVisible) tip.hide();
+    else restore();
+  }
+  shownTips = null;
+  if (!on) return false;
+  // Really on screen: the element at its middle is it (not in a closed card or covered).
+  const visible = (el) => {
+    const rect = el.getBoundingClientRect();
+    if (rect.width < 1 || rect.height < 1) return false;
+    const hit = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
+    return !!hit && (hit === el || el.contains(hit) || hit.contains(el));
+  };
+  shownTips = [...document.querySelectorAll("*")]
+    .filter((el) => el._tippy && el._tipText && visible(el))
+    .map((el) => el._tippy);
+  // The top bar's names are wider than its buttons: stagger every other one or two lower.
+  shownTips
+    .filter((tip) => tip.props.placement === "bottom")
+    .sort((a, b) => a.reference.getBoundingClientRect().left - b.reference.getBoundingClientRect().left)
+    .forEach((tip, index) => tip.setProps({ offset: [0, 8 + (index % 3) * 26] }));
+  for (const tip of shownTips) {
+    tip.setProps({ trigger: "manual", hideOnClick: false });
+    tip.setContent(shortTooltipContent(tip.reference));
+    tip.show();
+  }
+  return true;
+}
+
+function setAllTips(on) {
+  const shown = showAllTips(on);
+  elements.tipsButton.classList.toggle("is-active", shown);
+  elements.tipsButton.setAttribute("aria-pressed", String(shown));
+}
+
+// What's on screen can change (card opened or closed, selection, resize): show them again for it.
+function refreshAllTips() {
+  if (shownTips) window.setTimeout(() => { if (shownTips) setAllTips(true); }, 300);
+}
+
 // Styled tooltips for every control with a title, placed away from the edge it sits on.
 function initTooltips() {
   if (typeof tippy !== "function") return; // CDN unavailable: native title tooltips remain
-  document.querySelectorAll("[title]").forEach((el) => {
+  // The app's controls and Leaflet's zoom buttons (not e.g. the attribution link).
+  document.querySelectorAll(":is(.tools, .toolbar, .panel, .leaflet-control-zoom) [title]").forEach((el) => {
     const text = el.getAttribute("title");
     el.removeAttribute("title");
+    el._tipText = text;
     tippy(el, {
       content: tooltipContent(text),
       allowHTML: true, // escaped in tooltipContent
       theme: "app",
-      placement: el.closest(".tools") ? "right" : el.closest(".panel") ? "left" : "bottom",
+      placement: el.closest(".tools") ? "right" : el.closest(".panel, .leaflet-control-zoom") ? "left" : "bottom",
       delay: [350, 0],
       offset: [0, 8],
       touch: false,
@@ -94,6 +157,7 @@ function showStatus(el, message, isError = false) {
 }
 
 initTooltips();
+elements.tipsButton.hidden = typeof tippy !== "function";
 
 function isValidColor(color) {
   return /^#[0-9a-f]{6}$/i.test(color);
@@ -655,6 +719,12 @@ elements.aboutButton.addEventListener("click", () => {
   elements.aboutDialog.showModal();
 });
 
+elements.tipsButton.addEventListener("click", () => setAllTips(!shownTips));
+window.addEventListener("resize", refreshAllTips);
+document.addEventListener("click", (event) => {
+  if (!event.target.closest?.("#tips-button")) refreshAllTips();
+});
+
 elements.aboutCloseButton.addEventListener("click", () => {
   elements.aboutDialog.close();
 });
@@ -690,6 +760,11 @@ elements.exportButton.addEventListener("click", exportGeoJSON);
 
 document.addEventListener("keydown", (event) => {
   if (elements.aboutDialog.open) return;
+
+  if (event.key === "Escape" && shownTips) {
+    setAllTips(false);
+    return;
+  }
 
   if (event.key === "Escape") {
     if (interactionMode === null) setInteractionMode("select");
