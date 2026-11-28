@@ -1,0 +1,33 @@
+# Map Maker
+
+A simple map drawing tool that runs in the browser. Draw points, lines and areas on a real map, style them, group them in layers, and export them as GeoJSON.
+
+**Try it:** https://akinuri.github.io/map-maker/
+
+## Features
+
+- **Draw** points, lines and areas, then move them or drag their corners.
+- **Style** each shape: stroke colour, width and opacity, and fill colour and opacity for areas. Stroke and fill can each be turned off.
+- **Layers**: group shapes into layers, or keep them outside any layer. Show or hide them, rename them, and drag shapes to reorder them. The list order is the drawing order: the top of the list is drawn in front.
+- **Background**: street map or satellite imagery, with adjustable opacity and a background colour behind it.
+- **Find a place** by name or by `lat, lon`, or jump to your own location.
+- **Focus** (F) zooms to the selected shape, or to all shapes.
+- **Import and export GeoJSON.** Styles use the common [simplestyle](https://github.com/mapbox/simplestyle-spec) properties, and each shape's layer is saved as `mapLayer`.
+
+## Your data
+
+Your map is saved automatically in this browser's local storage. It isn't uploaded anywhere, and it won't follow you to another browser or device. To keep a copy or move it, use **Export GeoJSON**, then **Import** it elsewhere. The export holds the shapes and their layers, but not the background settings.
+
+## Running it locally
+
+There is no build step. Serve the folder with any static file server (e.g. `npx serve .` or `python -m http.server`) and open it. Opening `index.html` directly also works, except for "find my location", which needs `http(s)`. An internet connection is needed for the map tiles, place search and the libraries, which load from a CDN.
+
+Built with [Leaflet](https://leafletjs.com/), [Leaflet-Geoman](https://geoman.io/) and [Tippy.js](https://atomiks.github.io/tippyjs/).
+
+## Credits
+
+Map data and place search © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), search via [Nominatim](https://nominatim.org/). Satellite imagery © [Esri](https://www.esri.com/): Esri, Vantor, Earthstar Geographics, and the GIS User Community.
+
+## Screenshot
+
+![Map Maker with a park area selected, its stroke and fill settings open, and two layers in the Layers card](docs/screenshot.webp)
