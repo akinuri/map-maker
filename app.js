@@ -419,22 +419,37 @@ function validPosition(position) {
     position[1] >= -90 && position[1] <= 90;
 }
 
+function validLine(coordinates) {
+  return Array.isArray(coordinates) && coordinates.length >= 2 && coordinates.every(validPosition);
+}
+
+function validPolygon(coordinates) {
+  return Array.isArray(coordinates) && coordinates.length > 0 && coordinates.every((ring) => {
+    if (!Array.isArray(ring) || ring.length < 4 || !ring.every(validPosition)) return false;
+    const first = ring[0];
+    const last = ring[ring.length - 1];
+    return first.length === last.length && first.every((value, index) => value === last[index]);
+  });
+}
+
+function nonEmptyEvery(items, check) {
+  return Array.isArray(items) && items.length > 0 && items.every(check);
+}
+
 function validGeometry(geometry) {
   if (!geometry || typeof geometry !== "object") return false;
   const coordinates = geometry.coordinates;
   if (geometry.type === "Point") return validPosition(coordinates);
-  if (geometry.type === "LineString") {
-    return Array.isArray(coordinates) && coordinates.length >= 2 && coordinates.every(validPosition);
-  }
-  if (geometry.type === "Polygon") {
-    return Array.isArray(coordinates) && coordinates.length > 0 && coordinates.every((ring) => {
-      if (!Array.isArray(ring) || ring.length < 4 || !ring.every(validPosition)) return false;
-      const first = ring[0];
-      const last = ring[ring.length - 1];
-      return first.length === last.length && first.every((value, index) => value === last[index]);
-    });
-  }
+  if (geometry.type === "LineString") return validLine(coordinates);
+  if (geometry.type === "MultiLineString") return nonEmptyEvery(coordinates, validLine);
+  if (geometry.type === "Polygon") return validPolygon(coordinates);
+  if (geometry.type === "MultiPolygon") return nonEmptyEvery(coordinates, validPolygon);
   return false;
+}
+
+function validFeature(feature) {
+  return feature?.type === "Feature" && validGeometry(feature.geometry) &&
+    (feature.properties == null || (typeof feature.properties === "object" && !Array.isArray(feature.properties)));
 }
 
 async function importGeoJSON(file) {
@@ -447,14 +462,13 @@ async function importGeoJSON(file) {
     if (!Array.isArray(features)) {
       throw new Error("Choose a GeoJSON Feature or FeatureCollection.");
     }
-    if (!features.every((feature) =>
-      feature?.type === "Feature" && validGeometry(feature.geometry) &&
-      (feature.properties == null || (typeof feature.properties === "object" && !Array.isArray(feature.properties)))
-    )) {
-      throw new Error("The file contains invalid or unsupported features. Use valid Point, LineString, or Polygon geometries.");
+    const supported = features.filter(validFeature);
+    const skipped = features.length - supported.length;
+    if (supported.length === 0) {
+      throw new Error("The file has no valid Point, LineString, or Polygon features.");
     }
 
-    const layers = features.map((feature) => {
+    const layers = supported.map((feature) => {
       const layer = L.geoJSON(feature, {
         pointToLayer: (_feature, latlng) => L.marker(latlng),
       }).getLayers()[0];
@@ -465,7 +479,8 @@ async function importGeoJSON(file) {
       addFeature(layer, properties);
     });
     saveProject();
-    elements.fileStatus.textContent = `Imported ${layers.length} shape${layers.length === 1 ? "" : "s"}.`;
+    elements.fileStatus.textContent = `Imported ${layers.length} shape${layers.length === 1 ? "" : "s"}.` +
+      (skipped ? ` Skipped ${skipped} invalid or unsupported feature${skipped === 1 ? "" : "s"}.` : "");
   } catch (error) {
     console.error("Could not import GeoJSON.", error);
     elements.fileStatus.textContent = error instanceof SyntaxError
