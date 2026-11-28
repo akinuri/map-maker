@@ -2,7 +2,7 @@
    on it as frosted-glass bars and cards. */
 :root {
   --card-w: 248px;
-  --card-bg: rgba(250, 249, 247, 0.78);
+  --card-bg: rgba(254, 253, 252, 0.8);
   --card-header: rgba(43, 45, 49, 0.06);
   --card-header-hover: rgba(43, 45, 49, 0.1);
   --card-divider: rgba(43, 45, 49, 0.1);
