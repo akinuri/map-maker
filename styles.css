@@ -412,6 +412,29 @@ button svg .fill {
   opacity: 0.4;
 }
 
+/* Measurements in the Selected shape card: read-only rows, values selectable for copying. */
+.panel .measurements {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 4px 8px;
+  margin: 0;
+  padding: 6px 0 2px;
+  border-top: 1px solid var(--card-divider);
+  font-size: 13px;
+}
+
+.panel .measurements dt {
+  min-width: 54px;
+  color: var(--muted);
+}
+
+.panel .measurements dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  user-select: text;
+}
+
 /* Tiny button before a colour picker: take the other colour (stroke <-> fill). */
 .panel .copy-color {
   display: grid;

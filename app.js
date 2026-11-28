@@ -77,6 +77,7 @@ const elements = {
   backgroundProperties: document.getElementById("background-properties"),
   backgroundColor: document.getElementById("background-color"),
   featureLabel: document.getElementById("feature-label"),
+  featureMeasurements: document.getElementById("feature-measurements"),
   showLabels: document.getElementById("show-labels"),
   labelsSection: document.getElementById("labels-section"),
   labelSize: document.getElementById("label-size"),
@@ -299,6 +300,79 @@ function applyLabelStyle() {
   elements.labelBold.checked = labelStyle.bold;
   elements.labelHalo.checked = labelStyle.halo;
   records.forEach((record) => record.layer.getTooltip()?.update());
+}
+
+// --- Measurements ---
+// On the sphere, not in screen pixels, so they hold at any zoom or latitude. Lengths use Leaflet's
+// map.distance (haversine); areas use the spherical-excess formula Leaflet.draw uses.
+const EARTH_RADIUS = 6378137; // m
+
+function toRadians(degrees) {
+  return (degrees * Math.PI) / 180;
+}
+
+function pathLength(latlngs, closed = false) {
+  let length = 0;
+  for (let i = 1; i < latlngs.length; i += 1) length += map.distance(latlngs[i - 1], latlngs[i]);
+  if (closed && latlngs.length > 2) length += map.distance(latlngs[latlngs.length - 1], latlngs[0]);
+  return length;
+}
+
+function ringArea(ring) {
+  let sum = 0;
+  ring.forEach((point, i) => {
+    const next = ring[(i + 1) % ring.length];
+    sum += toRadians(next.lng - point.lng) * (2 + Math.sin(toRadians(point.lat)) + Math.sin(toRadians(next.lat)));
+  });
+  return Math.abs((sum * EARTH_RADIUS * EARTH_RADIUS) / 2);
+}
+
+// A polygon's latlngs as [polygon][ring] (ring 0 outer, the rest holes), single or multi.
+function polygonRings(layer) {
+  const latlngs = layer.getLatLngs();
+  if (L.LineUtil.isFlat(latlngs)) return [[latlngs]];
+  if (L.LineUtil.isFlat(latlngs[0])) return [latlngs];
+  return latlngs;
+}
+
+function formatLength(meters) {
+  if (meters >= 1000) return `${(meters / 1000).toLocaleString(undefined, { maximumFractionDigits: 2 })} km`;
+  return `${meters.toLocaleString(undefined, { maximumFractionDigits: meters < 10 ? 1 : 0 })} m`;
+}
+
+function formatArea(squareMeters) {
+  if (squareMeters >= 1e6) return `${(squareMeters / 1e6).toLocaleString(undefined, { maximumFractionDigits: 2 })} km²`;
+  return `${squareMeters.toLocaleString(undefined, { maximumFractionDigits: 0 })} m²`;
+}
+
+// [label, value] rows for a shape: area + perimeter, length, or location.
+function measurements(record) {
+  const layer = record.layer;
+  if (record.kind === "Point") {
+    const { lat, lng } = layer.getLatLng();
+    return [["Location", `${lat.toFixed(5)}, ${lng.toFixed(5)}`]];
+  }
+  if (record.kind === "Area") {
+    const polygons = polygonRings(layer);
+    const area = polygons.reduce((sum, rings) =>
+      sum + ringArea(rings[0]) - rings.slice(1).reduce((holes, hole) => holes + ringArea(hole), 0), 0);
+    const perimeter = polygons.flat().reduce((sum, ring) => sum + pathLength(ring, true), 0);
+    return [["Area", formatArea(area)], ["Perimeter", formatLength(perimeter)]];
+  }
+  const latlngs = layer.getLatLngs();
+  const lines = L.LineUtil.isFlat(latlngs) ? [latlngs] : latlngs;
+  return [["Length", formatLength(lines.reduce((sum, line) => sum + pathLength(line), 0))]];
+}
+
+// Fills the Selected shape card's measurement rows (also live while the shape is reshaped or moved).
+function updateMeasurements(record) {
+  elements.featureMeasurements.replaceChildren(...measurements(record).flatMap(([label, value]) => {
+    const term = document.createElement("dt");
+    term.textContent = label;
+    const detail = document.createElement("dd");
+    detail.textContent = value;
+    return [term, detail];
+  }));
 }
 
 // After a shape's geometry changes: its label goes back to its (new) centre.
@@ -1281,6 +1355,7 @@ function updateProperties() {
   if (document.activeElement !== elements.featureName) elements.featureName.value = record.name;
   updateStyleInputs(record);
   elements.featureLabel.checked = record.label;
+  updateMeasurements(record);
   elements.featureLayer.replaceChildren(
     new Option("None", ""),
     ...userLayers.map((userLayer) => new Option(userLayer.name, userLayer.id)),
@@ -1387,6 +1462,10 @@ function addFeature(layer, properties = {}, layerId = undefined) {
   if (hidden) containerGroup(record).removeLayer(layer); // Geoman may have put a new shape there already
   else containerGroup(record).addLayer(layer);
   layer.on("click", () => selectFeature(id));
+  // Live measurements while the selected shape is reshaped or moved.
+  layer.on("pm:edit pm:drag pm:markerdrag", () => {
+    if (selectedId === id) updateMeasurements(record);
+  });
   layer.on("pm:edit pm:dragend pm:markerdragend", () => {
     refreshLabelPosition(record);
     saveProject();
