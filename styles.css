@@ -392,7 +392,7 @@ button svg .fill {
   align-items: center;
   gap: 2px;
   min-height: 32px;
-  padding: 2px 4px 2px 2px;
+  padding: 2px 0 2px 2px; /* no right padding: the eye lines up with the shape rows' eyes */
   border-radius: 6px;
   cursor: pointer;
   user-select: none;

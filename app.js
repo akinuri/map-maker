@@ -622,7 +622,7 @@ function renderLayer(userLayer) {
   const remove = iconButton("layer-action danger", "Delete layer", ICONS.trash, () => deleteLayer(userLayer.id));
   remove.disabled = userLayers.length === 1;
 
-  row.append(collapse, visibility, name, count, remove);
+  row.append(collapse, name, count, remove, visibility); // eye last: in line with the shapes' eyes
   section.append(row);
 
   if (!userLayer.collapsed) {
