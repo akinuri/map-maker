@@ -304,11 +304,12 @@ function updateProperties() {
   const record = records.get(selectedId);
   elements.properties.hidden = !record;
   if (!record) return;
-  elements.featureName.value = record.name;
+  if (document.activeElement !== elements.featureName) elements.featureName.value = record.name;
   elements.featureColor.value = record.color;
 }
 
 function selectFeature(id, moveToFeature = false) {
+  if (id !== selectedId) elements.featureName.blur();
   records.get(selectedId)?.layer.getElement()?.classList.remove("is-selected-shape");
   selectedId = records.has(id) ? id : null;
   records.get(selectedId)?.layer.getElement()?.classList.add("is-selected-shape");
@@ -537,6 +538,11 @@ elements.featureName.addEventListener("input", () => {
   updateFeatureProperties(record);
   renderFeatureList();
   saveProject();
+});
+
+elements.featureName.addEventListener("blur", () => {
+  const record = records.get(selectedId);
+  if (record) elements.featureName.value = record.name;
 });
 
 elements.featureColor.addEventListener("input", () => {
