@@ -514,7 +514,7 @@ function renderFeatureItem(record, userLayer) {
   const item = document.createElement("button");
   item.type = "button";
   item.className = `feature-item${record.id === selectedId ? " is-selected" : ""}`;
-  item.setAttribute("aria-label", `Select ${record.name}`);
+  item.setAttribute("aria-label", `Select ${record.name} (${record.kind})`);
   item.draggable = true;
 
   const iconContainer = document.createElement("span");
@@ -529,11 +529,7 @@ function renderFeatureItem(record, userLayer) {
   name.className = "feature-item-name";
   name.textContent = record.name;
 
-  const type = document.createElement("span");
-  type.className = "feature-type";
-  type.textContent = record.kind;
-
-  item.append(iconContainer, name, type);
+  item.append(iconContainer, name); // the icon shows the kind
   item.addEventListener("click", () => {
     // Selecting shows it, wherever it was hidden.
     if (!userLayer.visible) setLayerVisible(userLayer.id, true);
