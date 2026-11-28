@@ -280,6 +280,15 @@ button svg .fill {
   transform: rotate(45deg);
 }
 
+/* A header button (e.g. New layer) sits at the right, before the chevron. */
+.panel .card > summary .card-action {
+  margin: -4px 0 -4px auto;
+}
+
+.panel .card > summary:has(.card-action)::after {
+  margin-left: 0;
+}
+
 .count {
   min-width: 20px;
   padding: 1px 6px;
@@ -340,6 +349,16 @@ button svg .fill {
   font: inherit;
 }
 
+.panel select {
+  width: 150px;
+  padding: 3px 5px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: #fff;
+  color: inherit;
+  font: inherit;
+}
+
 .panel input[type="color"] {
   width: 44px;
   height: 24px;
@@ -350,12 +369,139 @@ button svg .fill {
   cursor: pointer;
 }
 
-/* --- Shape list --- */
+/* --- Layers and their shapes --- */
 .feature-list {
   display: flex;
   flex-direction: column;
-  gap: 1px;
+  gap: 4px;
   padding: 5px;
+}
+
+.layer {
+  border-radius: 7px;
+}
+
+.layer.is-drop-target {
+  outline: 2px dashed var(--accent);
+  outline-offset: -2px;
+  background: rgba(42, 109, 244, 0.06);
+}
+
+.layer-row {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-height: 32px;
+  padding: 2px 4px 2px 2px;
+  border-radius: 6px;
+  cursor: pointer;
+  user-select: none;
+}
+
+.layer-row:hover {
+  background: var(--card-header-hover);
+}
+
+/* The active layer (new shapes go here): accent bar and bold name. */
+.layer.is-active > .layer-row {
+  background: rgba(42, 109, 244, 0.1);
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+
+.layer.is-active .layer-name {
+  font-weight: 650;
+}
+
+.layer-name,
+.layer-name-input {
+  min-width: 0;
+  flex: 1;
+  margin-left: 2px;
+}
+
+.layer-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.panel .layer-name-input {
+  width: auto;
+  padding: 2px 5px;
+}
+
+.layer-row .count {
+  margin-right: 2px;
+}
+
+.layer.is-hidden .layer-name,
+.layer.is-hidden .layer-shapes {
+  opacity: 0.45;
+}
+
+.layer-action,
+.layer-collapse {
+  display: grid;
+  width: 24px;
+  height: 24px;
+  flex-shrink: 0;
+  padding: 0;
+  place-items: center;
+  border-radius: 5px;
+  color: var(--muted);
+}
+
+.layer-action svg {
+  width: 16px;
+  height: 16px;
+}
+
+.layer-action:hover:not(:disabled) {
+  color: var(--text);
+}
+
+.layer-action.danger:hover:not(:disabled) {
+  background: rgba(214, 69, 69, 0.12);
+  color: var(--danger);
+}
+
+/* Delete shows on hover (and keyboard focus) only, to keep the rows calm. */
+.layer-row .layer-action.danger {
+  opacity: 0;
+}
+
+.layer-row:hover .layer-action.danger:not(:disabled),
+.layer-row .layer-action.danger:focus-visible {
+  opacity: 1;
+}
+
+/* Chevron: down when open, right when collapsed. */
+.layer-collapse::before {
+  width: 6px;
+  height: 6px;
+  border-right: 1.6px solid currentColor;
+  border-bottom: 1.6px solid currentColor;
+  content: "";
+  transform: translateY(-1px) rotate(45deg);
+  transition: transform 0.15s ease;
+}
+
+.layer-collapse.is-collapsed::before {
+  transform: rotate(-45deg);
+}
+
+.layer-shapes {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 2px 0 2px 22px;
+}
+
+.layer-empty {
+  margin: 0;
+  padding: 4px 7px;
+  color: var(--muted);
+  font-size: 12px;
 }
 
 .feature-item {
@@ -388,7 +534,7 @@ button svg .fill {
 }
 
 .empty-state {
-  padding: 14px 10px 16px;
+  padding: 8px 10px 10px;
   color: var(--muted);
   font-size: 12.5px;
   text-align: center;

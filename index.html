@@ -104,17 +104,18 @@
         <div class="card-body">
           <label><span>Name</span><input id="feature-name" type="text" maxlength="80" /></label>
           <label><span>Color</span><input id="feature-color" type="color" value="#5578e8" /></label>
+          <label><span>Layer</span><select id="feature-layer"></select></label>
         </div>
       </section>
 
       <details class="card" open>
-        <summary><span>Shapes</span><span id="feature-count" class="count">0</span></summary>
-        <div id="feature-list" class="feature-list">
-          <div class="empty-state">
-            <p>Your map is empty</p>
-            <span>Pick Point, Line or Area on the left to start.</span>
-          </div>
-        </div>
+        <summary>
+          <span>Layers</span>
+          <button id="add-layer-button" type="button" class="card-action" aria-label="New layer" title="New layer">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
+          </button>
+        </summary>
+        <div id="feature-list" class="feature-list"></div>
       </details>
     </aside>
 
@@ -135,7 +136,8 @@
         <section>
           <h3>Using the map</h3>
           <p>Draw with Point, Line or Area on the left. Select a shape to rename or recolor it; use Move to drag shapes and Edit points to reshape them.</p>
-          <p>Changes are saved in this browser. GeoJSON export backs up shapes, not the background or map view. Import adds shapes to the current map. Point, LineString, and Polygon geometries (including their Multi- forms, except MultiPoint) are supported; other features are skipped.</p>
+          <p>New shapes go into the highlighted layer; click a layer to pick it, double-click its name to rename it. Move a shape to another layer by dragging it there or with Layer in the Selected shape card. Hidden layers stay hidden on the map but keep their shapes.</p>
+          <p>Changes are saved in this browser. GeoJSON export backs up shapes, not the background or map view; each shape's layer is saved as its <code>mapLayer</code> property. Import adds shapes to the current map, into the layer named by <code>mapLayer</code> (created if missing), else into the highlighted layer. Point, LineString, and Polygon geometries (including their Multi- forms, except MultiPoint) are supported; other features are skipped.</p>
         </section>
         <section>
           <h3>Credits</h3>

@@ -3,7 +3,8 @@ const BACKUP_KEY = `${STORAGE_KEY}.unreadable-backup`;
 const DEFAULT_COLOR = "#5578e8";
 const map = L.map("map", { zoomControl: false }).setView([20, 0], 2);
 L.control.zoom({ position: "bottomright" }).addTo(map); // top left is taken by the tool bar
-const featureGroup = L.featureGroup().addTo(map);
+// User layers, in list order. Each has a Leaflet feature group that is on the map while visible.
+const userLayers = [];
 const records = new Map();
 const basemaps = {
   streets: L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
@@ -20,6 +21,9 @@ const basemaps = {
   ),
 };
 let selectedId = null;
+let activeLayerId = null; // new shapes are drawn into this layer
+let renamingLayerId = null;
+let draggedFeatureId = null;
 let interactionMode = "select";
 let activeBasemap = "streets";
 let featureNumber = 0;
@@ -29,15 +33,15 @@ let lastPlaceSearchAt = 0;
 basemaps.streets.addTo(map);
 
 map.pm.setLang("en");
-map.pm.setGlobalOptions({ layerGroup: featureGroup });
 
 const elements = {
   saveStatus: document.getElementById("save-status"),
   featureList: document.getElementById("feature-list"),
-  featureCount: document.getElementById("feature-count"),
+  addLayerButton: document.getElementById("add-layer-button"),
   properties: document.getElementById("properties"),
   featureName: document.getElementById("feature-name"),
   featureColor: document.getElementById("feature-color"),
+  featureLayer: document.getElementById("feature-layer"),
   deleteFeatureButton: document.getElementById("delete-feature-button"),
   importButton: document.getElementById("import-button"),
   importFile: document.getElementById("import-file"),
@@ -129,10 +133,11 @@ function refreshAllTips() {
 }
 
 // Styled tooltips for every control with a title, placed away from the edge it sits on.
-function initTooltips() {
+// Call again with a root for controls created later.
+function initTooltips(root = document) {
   if (typeof tippy !== "function") return; // CDN unavailable: native title tooltips remain
   // The app's controls and Leaflet's zoom buttons (not e.g. the attribution link).
-  document.querySelectorAll(":is(.tools, .toolbar, .panel, .leaflet-control-zoom) [title]").forEach((el) => {
+  root.querySelectorAll(":is(.tools, .toolbar, .panel, .leaflet-control-zoom) [title]").forEach((el) => {
     const text = el.getAttribute("title");
     el.removeAttribute("title");
     el._tipText = text;
@@ -316,8 +321,18 @@ async function searchPlace(query) {
   }
 }
 
-function getGeoJSON() {
-  return featureGroup.toGeoJSON();
+// All shapes, in layer order. Each feature carries its layer's name as `mapLayer` (not `layer`,
+// which OSM data uses for bridge / tunnel levels); the saved project also keeps the layer's id.
+function getGeoJSON(forStorage = false) {
+  return {
+    type: "FeatureCollection",
+    features: userLayers.flatMap((userLayer) => layerShapes(userLayer.id).map((record) => {
+      const feature = record.layer.toGeoJSON();
+      feature.properties = { ...feature.properties, mapLayer: userLayer.name };
+      if (forStorage) feature.properties.layerId = userLayer.id;
+      return feature;
+    })),
+  };
 }
 
 function saveProject() {
@@ -328,11 +343,13 @@ function saveProject() {
       localStorage.setItem(
         STORAGE_KEY,
         JSON.stringify({
-          version: 1,
+          version: 2,
           basemap: activeBasemap,
           center: [center.lat, center.lng],
           zoom: map.getZoom(),
-          features: getGeoJSON(),
+          layers: userLayers.map(({ id, name, visible, collapsed }) => ({ id, name, visible, collapsed })),
+          activeLayer: activeLayerId,
+          features: getGeoJSON(true),
         }),
       );
       setStatus("");
@@ -343,48 +360,286 @@ function saveProject() {
   }, 250);
 }
 
-function renderFeatureList() {
-  const entries = Array.from(records.values());
-  elements.featureCount.textContent = String(entries.length);
-  elements.featureList.replaceChildren();
+// --- Layers ---
 
-  if (entries.length === 0) {
+const ICONS = {
+  eye: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z" /><circle cx="12" cy="12" r="3" /></svg>',
+  eyeOff: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z" /><circle cx="12" cy="12" r="3" /><path d="m4 4 16 16" /></svg>',
+  trash: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4.5h6V7M6 7l1 13h10l1-13M10 11v5M14 11v5" /></svg>',
+};
+
+function findLayer(id) {
+  return userLayers.find((userLayer) => userLayer.id === id);
+}
+
+function activeLayer() {
+  return findLayer(activeLayerId) ?? userLayers[0];
+}
+
+function layerShapes(layerId) {
+  return Array.from(records.values()).filter((record) => record.layerId === layerId);
+}
+
+function createLayer(name, { id = createId(), visible = true, collapsed = false } = {}) {
+  const userLayer = { id, name, visible, collapsed, group: L.featureGroup() };
+  if (visible) userLayer.group.addTo(map);
+  userLayers.push(userLayer);
+  return userLayer;
+}
+
+function nextLayerName() {
+  const numbers = userLayers.map((userLayer) => Number(userLayer.name.match(/^Layer (\d+)$/)?.[1]) || 0);
+  return `Layer ${Math.max(0, ...numbers) + 1}`;
+}
+
+function setActiveLayer(id) {
+  const userLayer = findLayer(id);
+  if (!userLayer) return;
+  activeLayerId = id;
+  map.pm.setGlobalOptions({ layerGroup: userLayer.group }); // Geoman adds drawn shapes here
+  // Classes only, no re-render: a re-render between the clicks of a double-click (rename) would
+  // swallow the double-click.
+  elements.featureList.querySelectorAll(".layer").forEach((section) => {
+    section.classList.toggle("is-active", section.dataset.layerId === id);
+  });
+}
+
+function applyInteractionMode(leafletLayer) {
+  if (interactionMode === "edit") leafletLayer.pm.enable();
+  if (interactionMode === "move") leafletLayer.pm.enableLayerDrag();
+}
+
+function setLayerVisible(id, visible) {
+  const userLayer = findLayer(id);
+  if (!userLayer || userLayer.visible === visible) return;
+  userLayer.visible = visible;
+  if (visible) {
+    userLayer.group.addTo(map);
+    userLayer.group.eachLayer(applyInteractionMode);
+  } else {
+    map.removeLayer(userLayer.group);
+    if (records.get(selectedId)?.layerId === id) selectedId = null;
+  }
+  renderFeatureList();
+  saveProject();
+}
+
+function addLayer() {
+  const userLayer = createLayer(nextLayerName());
+  renamingLayerId = userLayer.id; // name it right away
+  renderFeatureList();
+  setActiveLayer(userLayer.id);
+  saveProject();
+}
+
+function deleteLayer(id) {
+  const index = userLayers.findIndex((userLayer) => userLayer.id === id);
+  if (index < 0 || userLayers.length === 1) return;
+  const userLayer = userLayers[index];
+  const shapes = layerShapes(id);
+  if (shapes.length > 0 &&
+    !window.confirm(`Delete layer "${userLayer.name}" and its ${shapes.length} shape${shapes.length === 1 ? "" : "s"}?`)) {
+    return;
+  }
+  shapes.forEach((record) => records.delete(record.id));
+  if (!records.has(selectedId)) selectedId = null;
+  map.removeLayer(userLayer.group);
+  userLayers.splice(index, 1);
+  renderFeatureList();
+  if (activeLayerId === id) setActiveLayer(userLayers[Math.min(index, userLayers.length - 1)].id);
+  saveProject();
+}
+
+function moveFeatureToLayer(featureId, layerId) {
+  const record = records.get(featureId);
+  const target = findLayer(layerId);
+  if (!record || !target || record.layerId === layerId) return;
+  findLayer(record.layerId)?.group.removeLayer(record.layer);
+  record.layerId = layerId;
+  target.group.addLayer(record.layer);
+  if (!target.visible) setLayerVisible(layerId, true); // show where it went
+  applyInteractionMode(record.layer);
+  if (record.id === selectedId) record.layer.getElement()?.classList.add("is-selected-shape");
+  renderFeatureList();
+  saveProject();
+}
+
+function finishRename(userLayer, input, cancel) {
+  if (renamingLayerId !== userLayer.id) return;
+  renamingLayerId = null;
+  if (!cancel) userLayer.name = input.value.trim().slice(0, 40) || userLayer.name;
+  renderFeatureList();
+  saveProject();
+}
+
+function iconButton(className, label, icon, onClick) {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = className;
+  button.setAttribute("aria-label", label);
+  button.title = label;
+  button.innerHTML = icon;
+  button.addEventListener("click", (event) => {
+    event.stopPropagation(); // not the row's click (make active)
+    onClick();
+  });
+  return button;
+}
+
+function renderFeatureItem(record, userLayer) {
+  const item = document.createElement("button");
+  item.type = "button";
+  item.className = `feature-item${record.id === selectedId ? " is-selected" : ""}`;
+  item.setAttribute("aria-label", `Select ${record.name}`);
+  item.draggable = true;
+
+  const iconContainer = document.createElement("span");
+  iconContainer.className = "feature-icon";
+  iconContainer.setAttribute("aria-hidden", "true");
+  const icon = document.createElement("span");
+  icon.className = `tool-icon tool-icon-${record.kind.toLowerCase()}`;
+  icon.style.color = record.color;
+  iconContainer.append(icon);
+
+  const name = document.createElement("span");
+  name.className = "feature-item-name";
+  name.textContent = record.name;
+
+  const type = document.createElement("span");
+  type.className = "feature-type";
+  type.textContent = record.kind;
+
+  item.append(iconContainer, name, type);
+  item.addEventListener("click", () => {
+    if (!userLayer.visible) setLayerVisible(userLayer.id, true);
+    selectFeature(record.id, true);
+  });
+  item.addEventListener("dragstart", (event) => {
+    draggedFeatureId = record.id;
+    event.dataTransfer.effectAllowed = "move";
+    event.dataTransfer.setData("text/plain", record.name);
+  });
+  item.addEventListener("dragend", () => {
+    draggedFeatureId = null;
+    elements.featureList.querySelectorAll(".is-drop-target").forEach((el) => el.classList.remove("is-drop-target"));
+  });
+  return item;
+}
+
+function renderLayer(userLayer) {
+  const shapes = layerShapes(userLayer.id);
+  const section = document.createElement("div");
+  section.className = "layer";
+  section.classList.toggle("is-active", userLayer.id === activeLayer()?.id);
+  section.classList.toggle("is-hidden", !userLayer.visible);
+  section.dataset.layerId = userLayer.id;
+
+  const row = document.createElement("div");
+  row.className = "layer-row";
+  row.addEventListener("click", () => setActiveLayer(userLayer.id));
+
+  const collapse = iconButton(
+    `layer-collapse${userLayer.collapsed ? " is-collapsed" : ""}`,
+    userLayer.collapsed ? "Expand layer" : "Collapse layer",
+    "",
+    () => {
+      userLayer.collapsed = !userLayer.collapsed;
+      renderFeatureList();
+      saveProject();
+    },
+  );
+  collapse.setAttribute("aria-expanded", String(!userLayer.collapsed));
+
+  const visibility = iconButton(
+    "layer-action",
+    userLayer.visible ? "Hide layer" : "Show layer",
+    userLayer.visible ? ICONS.eye : ICONS.eyeOff,
+    () => setLayerVisible(userLayer.id, !userLayer.visible),
+  );
+
+  let name;
+  if (renamingLayerId === userLayer.id) {
+    name = document.createElement("input");
+    name.className = "layer-name-input";
+    name.type = "text";
+    name.maxLength = 40;
+    name.value = userLayer.name;
+    name.setAttribute("aria-label", "Layer name");
+    name.addEventListener("click", (event) => event.stopPropagation());
+    name.addEventListener("keydown", (event) => {
+      if (event.key === "Enter") finishRename(userLayer, name, false);
+      if (event.key === "Escape") finishRename(userLayer, name, true);
+    });
+    name.addEventListener("blur", () => finishRename(userLayer, name, false));
+  } else {
+    name = document.createElement("span");
+    name.className = "layer-name";
+    name.textContent = userLayer.name;
+    name.addEventListener("dblclick", () => {
+      renamingLayerId = userLayer.id;
+      renderFeatureList();
+    });
+  }
+
+  const count = document.createElement("span");
+  count.className = "count";
+  count.textContent = String(shapes.length);
+
+  const remove = iconButton("layer-action danger", "Delete layer", ICONS.trash, () => deleteLayer(userLayer.id));
+  remove.disabled = userLayers.length === 1;
+
+  row.append(collapse, visibility, name, count, remove);
+  section.append(row);
+
+  if (!userLayer.collapsed) {
+    const list = document.createElement("div");
+    list.className = "layer-shapes";
+    if (shapes.length === 0) {
+      const empty = document.createElement("p");
+      empty.className = "layer-empty";
+      empty.textContent = "No shapes";
+      list.append(empty);
+    }
+    shapes.forEach((record) => list.append(renderFeatureItem(record, userLayer)));
+    section.append(list);
+  }
+
+  // Drop a dragged shape anywhere on a layer to move it there.
+  section.addEventListener("dragover", (event) => {
+    if (!draggedFeatureId) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = "move";
+    section.classList.add("is-drop-target");
+  });
+  section.addEventListener("dragleave", (event) => {
+    if (!section.contains(event.relatedTarget)) section.classList.remove("is-drop-target");
+  });
+  section.addEventListener("drop", (event) => {
+    event.preventDefault();
+    section.classList.remove("is-drop-target");
+    if (draggedFeatureId) moveFeatureToLayer(draggedFeatureId, userLayer.id);
+  });
+  return section;
+}
+
+function renderFeatureList() {
+  elements.featureList.querySelectorAll("*").forEach((el) => el._tippy?.destroy());
+  elements.featureList.replaceChildren(...userLayers.map(renderLayer));
+
+  if (records.size === 0) {
     const emptyState = document.createElement("div");
     emptyState.className = "empty-state";
     emptyState.innerHTML =
-      "<p>Your map is empty</p><span>Pick Point, Line or Area on the left to start.</span>";
+      "<p>Your map is empty</p><span>Pick Point, Line or Area on the left. Shapes go into the highlighted layer.</span>";
     elements.featureList.append(emptyState);
-    elements.properties.hidden = true;
-    return;
   }
 
-  entries.forEach((record) => {
-    const item = document.createElement("button");
-    item.type = "button";
-    item.className = `feature-item${record.id === selectedId ? " is-selected" : ""}`;
-    item.setAttribute("aria-label", `Select ${record.name}`);
-
-    const iconContainer = document.createElement("span");
-    iconContainer.className = "feature-icon";
-    iconContainer.setAttribute("aria-hidden", "true");
-    const icon = document.createElement("span");
-    icon.className = `tool-icon tool-icon-${record.kind.toLowerCase()}`;
-    icon.style.color = record.color;
-    iconContainer.append(icon);
-
-    const name = document.createElement("span");
-    name.className = "feature-item-name";
-    name.textContent = record.name;
-
-    const type = document.createElement("span");
-    type.className = "feature-type";
-    type.textContent = record.kind;
-
-    item.append(iconContainer, name, type);
-    item.addEventListener("click", () => selectFeature(record.id, true));
-    elements.featureList.append(item);
-  });
-
+  initTooltips(elements.featureList);
+  const input = elements.featureList.querySelector(".layer-name-input");
+  if (input) {
+    input.focus();
+    input.select();
+  }
   updateProperties();
 }
 
@@ -394,6 +649,8 @@ function updateProperties() {
   if (!record) return;
   if (document.activeElement !== elements.featureName) elements.featureName.value = record.name;
   elements.featureColor.value = record.color;
+  elements.featureLayer.replaceChildren(...userLayers.map((userLayer) => new Option(userLayer.name, userLayer.id)));
+  elements.featureLayer.value = record.layerId;
 }
 
 function selectFeature(id, moveToFeature = false) {
@@ -401,6 +658,8 @@ function selectFeature(id, moveToFeature = false) {
   records.get(selectedId)?.layer.getElement()?.classList.remove("is-selected-shape");
   selectedId = records.has(id) ? id : null;
   records.get(selectedId)?.layer.getElement()?.classList.add("is-selected-shape");
+  const selectedLayer = findLayer(records.get(selectedId)?.layerId);
+  if (selectedLayer) selectedLayer.collapsed = false; // show it in the list
   if (moveToFeature && selectedId) {
     const layer = records.get(selectedId).layer;
     if (layer.getBounds) {
@@ -412,24 +671,27 @@ function selectFeature(id, moveToFeature = false) {
   renderFeatureList();
 }
 
-function addFeature(layer, properties = {}) {
+// Adds a shape to a user layer (the active one if `layerId` is unknown).
+function addFeature(layer, properties = {}, layerId = null) {
+  // Layer info lives on the record, not in the stored properties.
+  const { layerId: _savedLayerId, mapLayer: _layerName, ...ownProperties } = properties;
   const id = typeof properties.id === "string" ? properties.id : createId();
   const kind = featureType(layer);
   const color = isValidColor(properties.color) ? properties.color : DEFAULT_COLOR;
   const name = typeof properties.name === "string" && properties.name.trim()
     ? properties.name.trim().slice(0, 80)
     : `${kind} ${++featureNumber}`;
+  const userLayer = findLayer(layerId) ?? activeLayer();
 
   featureNumber = Math.max(featureNumber, Number(name.match(/\d+$/)?.[0]) || 0);
-  const record = { id, kind, color, name, layer, properties: { ...properties } };
+  const record = { id, kind, color, name, layer, layerId: userLayer.id, properties: ownProperties };
   records.set(id, record);
   updateFeatureProperties(record);
   setLayerColor(layer, color);
-  layer.addTo(featureGroup);
+  userLayer.group.addLayer(layer);
   layer.on("click", () => selectFeature(id));
   layer.on("pm:edit pm:dragend pm:markerdragend", saveProject);
-  if (interactionMode === "edit") layer.pm.enable();
-  if (interactionMode === "move") layer.pm.enableLayerDrag();
+  if (userLayer.visible) applyInteractionMode(layer);
   renderFeatureList();
   return record;
 }
@@ -437,22 +699,41 @@ function addFeature(layer, properties = {}) {
 function removeFeature(id) {
   const record = records.get(id);
   if (!record) return;
-  featureGroup.removeLayer(record.layer);
+  findLayer(record.layerId)?.group.removeLayer(record.layer);
   records.delete(id);
   if (selectedId === id) selectedId = null;
   renderFeatureList();
   saveProject();
 }
 
+// Replaces all layers with the given saved ones (or one empty layer).
+function resetLayers(savedLayers = []) {
+  userLayers.forEach((userLayer) => map.removeLayer(userLayer.group));
+  userLayers.length = 0;
+  savedLayers.forEach((saved) => {
+    if (typeof saved?.id !== "string" || typeof saved.name !== "string" || findLayer(saved.id)) return;
+    createLayer(saved.name.slice(0, 40) || nextLayerName(), {
+      id: saved.id,
+      visible: saved.visible !== false,
+      collapsed: saved.collapsed === true,
+    });
+  });
+  if (userLayers.length === 0) createLayer("Layer 1");
+}
+
+// Version 1 had no layers; its shapes go into one layer.
 function loadProject(project) {
-  if (!project || project.version !== 1 || !project.features || !Array.isArray(project.features.features)) {
+  if (!project || (project.version !== 1 && project.version !== 2) ||
+    !project.features || !Array.isArray(project.features.features) ||
+    (project.version === 2 && !Array.isArray(project.layers))) {
     throw new Error("The saved map has an invalid format.");
   }
 
-  featureGroup.clearLayers();
   records.clear();
   selectedId = null;
   featureNumber = 0;
+  resetLayers(project.layers);
+  setActiveLayer(findLayer(project.activeLayer)?.id ?? userLayers[0].id);
 
   setBasemap(project.basemap === "satellite" ? "satellite" : "streets");
 
@@ -462,7 +743,7 @@ function loadProject(project) {
       const color = isValidColor(feature.properties?.color) ? feature.properties.color : DEFAULT_COLOR;
       return { color, fillColor: color, fillOpacity: 0.18, opacity: 0.9, weight: 3 };
     },
-    onEachFeature: (feature, layer) => addFeature(layer, feature.properties || {}),
+    onEachFeature: (feature, layer) => addFeature(layer, feature.properties || {}, feature.properties?.layerId),
   });
 
   if (
@@ -561,8 +842,13 @@ async function importGeoJSON(file) {
       return { layer, properties: { ...feature.properties, id: createId() } };
     });
 
+    // Shapes go into the layer named by `mapLayer` (made if missing, shown if hidden), else the active one.
     layers.forEach(({ layer, properties }) => {
-      addFeature(layer, properties);
+      const layerName = typeof properties.mapLayer === "string" ? properties.mapLayer.trim().slice(0, 40) : "";
+      let target = activeLayer();
+      if (layerName) target = userLayers.find((userLayer) => userLayer.name === layerName) ?? createLayer(layerName);
+      if (!target.visible) setLayerVisible(target.id, true);
+      addFeature(layer, properties, target.id);
     });
     saveProject();
     showStatus(elements.fileStatus, `Imported ${layers.length} shape${layers.length === 1 ? "" : "s"}.` +
@@ -616,6 +902,7 @@ document.querySelectorAll("[data-mode]").forEach((button) => {
     if (alreadyActive) return;
     button.classList.add("is-active");
     button.setAttribute("aria-pressed", "true");
+    setLayerVisible(activeLayer().id, true); // drawing into a hidden layer would show nothing
     map.pm.enableDraw(button.dataset.mode, {
       continueDrawing: false,
       pathOptions: {
@@ -651,6 +938,16 @@ elements.featureName.addEventListener("input", () => {
   updateFeatureProperties(record);
   renderFeatureList();
   saveProject();
+});
+
+elements.featureLayer.addEventListener("change", () => {
+  moveFeatureToLayer(selectedId, elements.featureLayer.value);
+});
+
+elements.addLayerButton.addEventListener("click", (event) => {
+  event.preventDefault(); // inside the card's <summary>: don't fold the card
+  event.stopPropagation();
+  addLayer();
 });
 
 elements.featureName.addEventListener("blur", () => {
@@ -776,4 +1073,7 @@ document.addEventListener("keydown", (event) => {
   }
 });
 
+resetLayers();
+setActiveLayer(userLayers[0].id);
+renderFeatureList();
 restoreProject();
