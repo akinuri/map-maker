@@ -555,16 +555,45 @@ function deleteLayer(id) {
   saveProject();
 }
 
-function moveFeatureToLayer(featureId, layerId) {
+// List order is drawing order: the top of the list is in front. `records` keeps that order
+// (a layer's shapes are its records in Map order).
+function placeRecord(record, layerId, index) {
+  const others = layerShapes(layerId).filter((other) => other !== record);
+  const entries = Array.from(records.values()).filter((other) => other !== record);
+  const anchor = others[index]; // goes before this one
+  let at = anchor ? entries.indexOf(anchor) : entries.indexOf(others[others.length - 1]) + 1;
+  if (!anchor && others.length === 0) at = entries.length;
+  entries.splice(at, 0, record);
+  records.clear();
+  entries.forEach((entry) => records.set(entry.id, entry));
+}
+
+// Puts the shapes' SVG / marker stacking in list order (bottom of the list first, so the top ends in front).
+function applyDrawOrder() {
+  let rank = 0;
+  [...userLayers].reverse().forEach((userLayer) => {
+    layerShapes(userLayer.id).reverse().forEach((record) => {
+      rank += 1;
+      if (record.layer instanceof L.Marker) record.layer.setZIndexOffset(rank * 10000);
+      else if (map.hasLayer(record.layer)) record.layer.bringToFront();
+    });
+  });
+}
+
+// Moves a shape to a position (`index` in the target layer's list; 0 = top) in the same or another layer.
+function moveFeatureToLayer(featureId, layerId, index = 0) {
   const record = records.get(featureId);
   const target = findLayer(layerId);
-  if (!record || !target || record.layerId === layerId) return;
-  findLayer(record.layerId)?.group.removeLayer(record.layer);
-  record.layerId = layerId;
-  if (!record.hidden) target.group.addLayer(record.layer);
-  if (!target.visible) setLayerVisible(layerId, true); // show where it went
-  if (!record.hidden) applyInteractionMode(record.layer);
-  if (record.id === selectedId) record.layer.getElement()?.classList.add("is-selected-shape");
+  if (!record || !target) return;
+  if (record.layerId !== layerId) {
+    findLayer(record.layerId)?.group.removeLayer(record.layer);
+    record.layerId = layerId;
+    if (!record.hidden) target.group.addLayer(record.layer);
+    if (!target.visible) setLayerVisible(layerId, true); // show where it went
+    if (!record.hidden) applyInteractionMode(record.layer);
+    if (record.id === selectedId) record.layer.getElement()?.classList.add("is-selected-shape");
+  }
+  placeRecord(record, layerId, index);
   renderFeatureList();
   saveProject();
 }
@@ -656,9 +685,39 @@ function renderFeatureItem(record, userLayer) {
   });
   row.addEventListener("dragend", () => {
     draggedFeatureId = null;
-    elements.featureList.querySelectorAll(".is-drop-target").forEach((el) => el.classList.remove("is-drop-target"));
+    clearDropMarks();
+  });
+
+  // Drop on a shape: above or below it (by which half the pointer is in), in its layer.
+  const dropAfter = (event) => {
+    const rect = row.getBoundingClientRect();
+    return event.clientY > rect.top + rect.height / 2;
+  };
+  row.addEventListener("dragover", (event) => {
+    if (!draggedFeatureId || draggedFeatureId === record.id) return;
+    event.preventDefault();
+    event.stopPropagation(); // the row shows where it goes, not the whole layer
+    event.dataTransfer.dropEffect = "move";
+    clearDropMarks();
+    row.classList.add(dropAfter(event) ? "is-drop-after" : "is-drop-before");
+  });
+  row.addEventListener("drop", (event) => {
+    if (!draggedFeatureId || draggedFeatureId === record.id) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const dragged = draggedFeatureId;
+    clearDropMarks();
+    const others = layerShapes(userLayer.id).filter((other) => other.id !== dragged);
+    const index = others.findIndex((other) => other.id === record.id) + (dropAfter(event) ? 1 : 0);
+    moveFeatureToLayer(dragged, userLayer.id, index);
   });
   return row;
+}
+
+function clearDropMarks() {
+  elements.featureList.querySelectorAll(".is-drop-target, .is-drop-before, .is-drop-after").forEach((el) => {
+    el.classList.remove("is-drop-target", "is-drop-before", "is-drop-after");
+  });
 }
 
 function renderLayer(userLayer) {
@@ -739,11 +798,12 @@ function renderLayer(userLayer) {
     section.append(list);
   }
 
-  // Drop a dragged shape anywhere on a layer to move it there.
+  // Drop a dragged shape elsewhere on a layer (its row, an empty layer) to move it to the top.
   section.addEventListener("dragover", (event) => {
     if (!draggedFeatureId) return;
     event.preventDefault();
     event.dataTransfer.dropEffect = "move";
+    clearDropMarks();
     section.classList.add("is-drop-target");
   });
   section.addEventListener("dragleave", (event) => {
@@ -752,7 +812,7 @@ function renderLayer(userLayer) {
   section.addEventListener("drop", (event) => {
     event.preventDefault();
     section.classList.remove("is-drop-target");
-    if (draggedFeatureId) moveFeatureToLayer(draggedFeatureId, userLayer.id);
+    if (draggedFeatureId) moveFeatureToLayer(draggedFeatureId, userLayer.id, 0);
   });
   return section;
 }
@@ -770,8 +830,9 @@ function renderFeatureList() {
   }
   elements.featureList.append(...renderBaseLayers()); // last: they're drawn below everything
 
+  applyDrawOrder(); // the map follows the list
   initTooltips(elements.featureList);
-  const input = elements.featureList.querySelector(".layer-name-input");
+  const input =elements.featureList.querySelector(".layer-name-input");
   if (input) {
     input.focus();
     input.select();
@@ -1128,6 +1189,7 @@ document.querySelectorAll("[data-mode]").forEach((button) => {
 
 map.on("pm:create", (event) => {
   const record = addFeature(event.layer);
+  placeRecord(record, record.layerId, 0); // new shapes go on top (the top of the list)
   setInteractionMode("select");
   selectFeature(record.id);
   saveProject();

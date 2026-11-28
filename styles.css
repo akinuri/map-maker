@@ -404,6 +404,15 @@ button svg .fill {
   border-radius: 7px;
 }
 
+/* Where a dragged shape will land: a line above or below the row. */
+.feature-row.is-drop-before {
+  box-shadow: inset 0 2px 0 var(--accent);
+}
+
+.feature-row.is-drop-after {
+  box-shadow: inset 0 -2px 0 var(--accent);
+}
+
 .layer.is-drop-target {
   outline: 2px dashed var(--accent);
   outline-offset: -2px;
