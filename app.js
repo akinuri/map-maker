@@ -331,7 +331,10 @@ function getGeoJSON(forStorage = false) {
     features: userLayers.flatMap((userLayer) => layerShapes(userLayer.id).map((record) => {
       const feature = record.layer.toGeoJSON();
       feature.properties = { ...feature.properties, mapLayer: userLayer.name };
-      if (forStorage) feature.properties.layerId = userLayer.id;
+      if (forStorage) {
+        feature.properties.layerId = userLayer.id;
+        if (record.hidden) feature.properties.mapHidden = true;
+      }
       return feature;
     })),
   };
@@ -459,10 +462,28 @@ function moveFeatureToLayer(featureId, layerId) {
   if (!record || !target || record.layerId === layerId) return;
   findLayer(record.layerId)?.group.removeLayer(record.layer);
   record.layerId = layerId;
-  target.group.addLayer(record.layer);
+  if (!record.hidden) target.group.addLayer(record.layer);
   if (!target.visible) setLayerVisible(layerId, true); // show where it went
-  applyInteractionMode(record.layer);
+  if (!record.hidden) applyInteractionMode(record.layer);
   if (record.id === selectedId) record.layer.getElement()?.classList.add("is-selected-shape");
+  renderFeatureList();
+  saveProject();
+}
+
+// A hidden shape stays in its layer's list but is taken out of the layer's group (off the map).
+function setFeatureVisible(id, visible) {
+  const record = records.get(id);
+  if (!record || record.hidden === !visible) return;
+  record.hidden = !visible;
+  const userLayer = findLayer(record.layerId);
+  if (visible) {
+    userLayer?.group.addLayer(record.layer);
+    if (userLayer?.visible) applyInteractionMode(record.layer);
+  } else {
+    record.layer.getElement()?.classList.remove("is-selected-shape");
+    userLayer?.group.removeLayer(record.layer);
+    if (selectedId === id) selectedId = null;
+  }
   renderFeatureList();
   saveProject();
 }
@@ -514,19 +535,33 @@ function renderFeatureItem(record, userLayer) {
 
   item.append(iconContainer, name, type);
   item.addEventListener("click", () => {
+    // Selecting shows it, wherever it was hidden.
     if (!userLayer.visible) setLayerVisible(userLayer.id, true);
+    if (record.hidden) setFeatureVisible(record.id, true);
     selectFeature(record.id, true);
   });
-  item.addEventListener("dragstart", (event) => {
+
+  const visibility = iconButton(
+    "layer-action feature-visibility",
+    record.hidden ? "Show shape" : "Hide shape",
+    record.hidden ? ICONS.eyeOff : ICONS.eye,
+    () => setFeatureVisible(record.id, record.hidden),
+  );
+
+  const row = document.createElement("div");
+  row.className = `feature-row${record.hidden ? " is-hidden" : ""}`;
+  row.draggable = true;
+  row.append(item, visibility);
+  row.addEventListener("dragstart", (event) => {
     draggedFeatureId = record.id;
     event.dataTransfer.effectAllowed = "move";
     event.dataTransfer.setData("text/plain", record.name);
   });
-  item.addEventListener("dragend", () => {
+  row.addEventListener("dragend", () => {
     draggedFeatureId = null;
     elements.featureList.querySelectorAll(".is-drop-target").forEach((el) => el.classList.remove("is-drop-target"));
   });
-  return item;
+  return row;
 }
 
 function renderLayer(userLayer) {
@@ -686,7 +721,7 @@ function focusView() {
   const selected = records.get(selectedId);
   const shapes = selected
     ? [selected]
-    : Array.from(records.values()).filter((record) => findLayer(record.layerId)?.visible);
+    : Array.from(records.values()).filter((record) => !record.hidden && findLayer(record.layerId)?.visible);
   if (!frameLayers(shapes.map((record) => record.layer))) {
     showStatus(elements.locationStatus, "Nothing to focus on: there are no visible shapes.");
   }
@@ -712,8 +747,9 @@ function selectFeature(id, moveToFeature = false) {
 
 // Adds a shape to a user layer (the active one if `layerId` is unknown).
 function addFeature(layer, properties = {}, layerId = null) {
-  // Layer info lives on the record, not in the stored properties.
-  const { layerId: _savedLayerId, mapLayer: _layerName, ...ownProperties } = properties;
+  // Layer and visibility live on the record, not in the stored properties.
+  const { layerId: _savedLayerId, mapLayer: _layerName, mapHidden, ...ownProperties } = properties;
+  const hidden = mapHidden === true;
   const id = typeof properties.id === "string" ? properties.id : createId();
   const kind = featureType(layer);
   const color = isValidColor(properties.color) ? properties.color : DEFAULT_COLOR;
@@ -723,14 +759,15 @@ function addFeature(layer, properties = {}, layerId = null) {
   const userLayer = findLayer(layerId) ?? activeLayer();
 
   featureNumber = Math.max(featureNumber, Number(name.match(/\d+$/)?.[0]) || 0);
-  const record = { id, kind, color, name, layer, layerId: userLayer.id, properties: ownProperties };
+  const record = { id, kind, color, name, layer, layerId: userLayer.id, hidden, properties: ownProperties };
   records.set(id, record);
   updateFeatureProperties(record);
   setLayerColor(layer, color);
-  userLayer.group.addLayer(layer);
+  if (hidden) userLayer.group.removeLayer(layer); // Geoman may have put a new shape there already
+  else userLayer.group.addLayer(layer);
   layer.on("click", () => selectFeature(id));
   layer.on("pm:edit pm:dragend pm:markerdragend", saveProject);
-  if (userLayer.visible) applyInteractionMode(layer);
+  if (userLayer.visible && !hidden) applyInteractionMode(layer);
   renderFeatureList();
   return record;
 }

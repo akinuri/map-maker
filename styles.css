@@ -518,6 +518,33 @@ button svg .fill {
   background: rgba(42, 109, 244, 0.12);
 }
 
+/* Shape row: the select button plus its eye toggle. */
+.feature-row {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.feature-row .feature-item {
+  min-width: 0;
+  flex: 1;
+}
+
+.feature-row.is-hidden .feature-item {
+  opacity: 0.45;
+}
+
+/* The eye shows on hover (or focus), and always while the shape is hidden. */
+.feature-row .feature-visibility {
+  opacity: 0;
+}
+
+.feature-row:hover .feature-visibility,
+.feature-row .feature-visibility:focus-visible,
+.feature-row.is-hidden .feature-visibility {
+  opacity: 1;
+}
+
 .feature-icon {
   display: grid;
   place-items: center;
