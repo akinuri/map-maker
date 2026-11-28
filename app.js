@@ -51,6 +51,19 @@ const elements = {
   properties: document.getElementById("properties"),
   featureName: document.getElementById("feature-name"),
   featureColor: document.getElementById("feature-color"),
+  pointColorRow: document.getElementById("point-color-row"),
+  featurePointColor: document.getElementById("feature-point-color"),
+  strokeSection: document.getElementById("stroke-section"),
+  featureStroke: document.getElementById("feature-stroke"),
+  featureStrokeWidth: document.getElementById("feature-stroke-width"),
+  featureStrokeWidthValue: document.getElementById("feature-stroke-width-value"),
+  featureStrokeOpacity: document.getElementById("feature-stroke-opacity"),
+  featureStrokeOpacityValue: document.getElementById("feature-stroke-opacity-value"),
+  fillSection: document.getElementById("fill-section"),
+  featureFill: document.getElementById("feature-fill"),
+  featureFillColor: document.getElementById("feature-fill-color"),
+  featureFillOpacity: document.getElementById("feature-fill-opacity"),
+  featureFillOpacityValue: document.getElementById("feature-fill-opacity-value"),
   featureLayer: document.getElementById("feature-layer"),
   mapProperties: document.getElementById("map-properties"),
   mapOpacity: document.getElementById("map-opacity"),
@@ -206,18 +219,102 @@ function featureType(layer) {
   return "Line";
 }
 
-function setLayerColor(layer, color) {
-  if (layer instanceof L.Marker) {
-    layer.setIcon(markerIcon(color));
+// --- Shape style ---
+// A record holds: color (stroke, or a point's marker), fillColor, strokeWidth, strokeOpacity,
+// fillOpacity, stroke / fill (on or off; areas only have fill, and never both off).
+// In GeoJSON these are simplestyle properties (stroke, stroke-width, stroke-opacity, fill,
+// fill-opacity, marker-color), so other tools show the same style; off is mapStroke / mapFill false.
+const STYLE_KEYS = ["color", "stroke", "stroke-width", "stroke-opacity", "fill", "fill-opacity", "marker-color", "mapStroke", "mapFill"];
+
+function clampNumber(value, min, max, fallback) {
+  const number = Number(value);
+  return Number.isFinite(number) ? Math.min(max, Math.max(min, number)) : fallback;
+}
+
+// Reads a style from GeoJSON properties (older saves only have `color`, used for both).
+function styleFromProperties(properties, kind) {
+  const color = [kind === "Point" ? properties["marker-color"] : properties.stroke, properties.color]
+    .find(isValidColor) ?? DEFAULT_COLOR;
+  const style = {
+    color,
+    fillColor: [properties.fill, properties.color].find(isValidColor) ?? color,
+    strokeWidth: clampNumber(properties["stroke-width"], 1, 12, 3),
+    strokeOpacity: clampNumber(properties["stroke-opacity"], 0, 1, 0.9),
+    fillOpacity: clampNumber(properties["fill-opacity"], 0, 1, 0.18),
+    stroke: properties.mapStroke !== false,
+    fill: kind === "Area" && properties.mapFill !== false,
+  };
+  if (kind !== "Area") style.stroke = true; // lines are only stroke; points don't use these
+  if (kind === "Area" && !style.stroke && !style.fill) style.stroke = true; // never invisible
+  return style;
+}
+
+function styleProperties(record) {
+  if (record.kind === "Point") return { "marker-color": record.color };
+  const properties = {
+    stroke: record.color,
+    "stroke-width": record.strokeWidth,
+    "stroke-opacity": record.strokeOpacity,
+  };
+  if (record.kind === "Area") {
+    properties.fill = record.fillColor;
+    properties["fill-opacity"] = record.fillOpacity;
+    if (!record.fill) properties.mapFill = false;
+  }
+  if (!record.stroke) properties.mapStroke = false;
+  return properties;
+}
+
+function applyStyle(record) {
+  if (record.layer instanceof L.Marker) {
+    record.layer.setIcon(markerIcon(record.color));
   } else {
-    layer.setStyle({
-      color,
-      fillColor: color,
-      fillOpacity: 0.18,
-      opacity: 0.9,
-      weight: 3,
+    record.layer.setStyle({
+      stroke: record.stroke,
+      color: record.color,
+      opacity: record.strokeOpacity,
+      weight: record.strokeWidth,
+      fill: record.kind === "Area" && record.fill,
+      fillColor: record.fillColor,
+      fillOpacity: record.fillOpacity,
     });
   }
+  if (record.id === selectedId) record.layer.getElement()?.classList.add("is-selected-shape");
+}
+
+function setRange(input, output, value, suffix) {
+  input.value = String(value);
+  output.textContent = `${value}${suffix}`;
+}
+
+// Fills the Selected shape card's style controls. Points: one colour. Lines: stroke only (always on).
+// Areas: stroke and fill, each switchable, but not both off (its checkbox is disabled).
+function updateStyleInputs(record) {
+  const isPoint = record.kind === "Point";
+  const isArea = record.kind === "Area";
+  elements.pointColorRow.hidden = !isPoint;
+  elements.strokeSection.hidden = isPoint;
+  elements.fillSection.hidden = !isArea;
+
+  elements.featurePointColor.value = record.color;
+  elements.featureColor.value = record.color;
+  elements.featureStroke.hidden = !isArea;
+  elements.featureStroke.checked = record.stroke;
+  elements.featureStroke.disabled = isArea && !record.fill;
+  elements.strokeSection.disabled = !record.stroke; // keeps the legend's checkbox usable
+  setRange(elements.featureStrokeWidth, elements.featureStrokeWidthValue, record.strokeWidth, " px");
+  setRange(elements.featureStrokeOpacity, elements.featureStrokeOpacityValue, Math.round(record.strokeOpacity * 100), "%");
+
+  elements.featureFill.checked = record.fill;
+  elements.featureFill.disabled = !record.stroke;
+  elements.fillSection.disabled = !record.fill;
+  elements.featureFillColor.value = record.fillColor;
+  setRange(elements.featureFillOpacity, elements.featureFillOpacityValue, Math.round(record.fillOpacity * 100), "%");
+}
+
+// The colour the list icon shows: the stroke, or the fill when the stroke is off.
+function displayColor(record) {
+  return record.kind === "Area" && !record.stroke ? record.fillColor : record.color;
 }
 
 function updateFeatureProperties(record) {
@@ -227,7 +324,7 @@ function updateFeatureProperties(record) {
       ...record.properties,
       id: record.id,
       name: record.name,
-      color: record.color,
+      ...styleProperties(record),
       kind: record.kind,
     },
   };
@@ -690,7 +787,7 @@ function renderFeatureItem(record, userLayer) {
   iconContainer.setAttribute("aria-hidden", "true");
   const icon = document.createElement("span");
   icon.className = `tool-icon tool-icon-${record.kind.toLowerCase()}`;
-  icon.style.color = record.color;
+  icon.style.color = displayColor(record);
   iconContainer.append(icon);
 
   const name = document.createElement("span");
@@ -944,7 +1041,7 @@ function updateProperties() {
   elements.properties.hidden = !record;
   if (!record) return;
   if (document.activeElement !== elements.featureName) elements.featureName.value = record.name;
-  elements.featureColor.value = record.color;
+  updateStyleInputs(record);
   elements.featureLayer.replaceChildren(
     new Option("None", ""),
     ...userLayers.map((userLayer) => new Option(userLayer.name, userLayer.id)),
@@ -1027,23 +1124,24 @@ function selectFeature(id, moveToFeature = false) {
 // Adds a shape to a user layer: `layerId` null puts it out of layers (at the bottom of the top
 // level); undefined or unknown means the active layer.
 function addFeature(layer, properties = {}, layerId = undefined) {
-  // Layer and visibility live on the record, not in the stored properties.
-  const { layerId: _savedLayerId, mapLayer: _layerName, mapHidden, ...ownProperties } = properties;
+  // Layer, visibility and style live on the record, not in the stored properties.
+  const { layerId: _savedLayerId, mapLayer: _layerName, mapHidden, ...rest } = properties;
+  const ownProperties = Object.fromEntries(Object.entries(rest).filter(([key]) => !STYLE_KEYS.includes(key)));
   const hidden = mapHidden === true;
   const id = typeof properties.id === "string" ? properties.id : createId();
   const kind = featureType(layer);
-  const color = isValidColor(properties.color) ? properties.color : DEFAULT_COLOR;
+  const style = styleFromProperties(properties, kind);
   const name = typeof properties.name === "string" && properties.name.trim()
     ? properties.name.trim().slice(0, 80)
     : `${kind} ${++featureNumber}`;
   const userLayer = layerId === null ? null : findLayer(layerId) ?? activeLayer();
 
   featureNumber = Math.max(featureNumber, Number(name.match(/\d+$/)?.[0]) || 0);
-  const record = { id, kind, color, name, layer, layerId: userLayer?.id ?? null, hidden, properties: ownProperties };
+  const record = { id, kind, ...style, name, layer, layerId: userLayer?.id ?? null, hidden, properties: ownProperties };
   records.set(id, record);
   if (!userLayer) rootOrder.push({ kind: "shape", id });
   updateFeatureProperties(record);
-  setLayerColor(layer, color);
+  applyStyle(record);
   if (hidden) containerGroup(record).removeLayer(layer); // Geoman may have put a new shape there already
   else containerGroup(record).addLayer(layer);
   layer.on("click", () => selectFeature(id));
@@ -1353,15 +1451,30 @@ elements.featureName.addEventListener("blur", () => {
   if (record) elements.featureName.value = record.name;
 });
 
-elements.featureColor.addEventListener("input", () => {
-  const record = records.get(selectedId);
-  if (!record) return;
-  record.color = elements.featureColor.value;
-  setLayerColor(record.layer, record.color);
-  record.layer.getElement()?.classList.add("is-selected-shape");
-  updateFeatureProperties(record);
-  renderFeatureList();
-  saveProject();
+// Style inputs in the Selected shape card: all read together into the record.
+const styleInputs = [
+  "featurePointColor", "featureColor", "featureStroke", "featureStrokeWidth", "featureStrokeOpacity",
+  "featureFill", "featureFillColor", "featureFillOpacity",
+];
+
+styleInputs.forEach((key) => {
+  elements[key].addEventListener("input", () => {
+    const record = records.get(selectedId);
+    if (!record) return;
+    record.color = record.kind === "Point" ? elements.featurePointColor.value : elements.featureColor.value;
+    record.strokeWidth = clampNumber(elements.featureStrokeWidth.value, 1, 12, 3);
+    record.strokeOpacity = clampNumber(elements.featureStrokeOpacity.value, 0, 100, 90) / 100;
+    if (record.kind === "Area") {
+      record.stroke = elements.featureStroke.checked;
+      record.fill = elements.featureFill.checked;
+      record.fillColor = elements.featureFillColor.value;
+      record.fillOpacity = clampNumber(elements.featureFillOpacity.value, 0, 100, 18) / 100;
+    }
+    applyStyle(record);
+    updateFeatureProperties(record);
+    renderFeatureList(); // list icon colour; also re-syncs the card
+    saveProject();
+  });
 });
 
 elements.deleteFeatureButton.addEventListener("click", () => {

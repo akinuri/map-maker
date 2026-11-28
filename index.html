@@ -111,8 +111,35 @@
         </div>
         <div class="card-body">
           <label><span>Name</span><input id="feature-name" type="text" maxlength="80" /></label>
-          <label><span>Color</span><input id="feature-color" type="color" value="#5578e8" /></label>
           <label><span>Layer</span><select id="feature-layer"></select></label>
+          <label id="point-color-row"><span>Color</span><input id="feature-point-color" type="color" value="#5578e8" /></label>
+
+          <!-- Lines and areas. The legend's checkbox stays usable when the fieldset is disabled (off). -->
+          <fieldset id="stroke-section" class="section">
+            <legend><label class="check"><input id="feature-stroke" type="checkbox" checked /><span>Stroke</span></label></legend>
+            <label><span>Color</span><input id="feature-color" type="color" value="#5578e8" /></label>
+            <label>
+              <span>Width</span>
+              <input id="feature-stroke-width" type="range" min="1" max="12" step="1" value="3" />
+              <output id="feature-stroke-width-value" for="feature-stroke-width">3 px</output>
+            </label>
+            <label>
+              <span>Opacity</span>
+              <input id="feature-stroke-opacity" type="range" min="0" max="100" step="1" value="90" />
+              <output id="feature-stroke-opacity-value" for="feature-stroke-opacity">90%</output>
+            </label>
+          </fieldset>
+
+          <!-- Areas only. -->
+          <fieldset id="fill-section" class="section">
+            <legend><label class="check"><input id="feature-fill" type="checkbox" checked /><span>Fill</span></label></legend>
+            <label><span>Color</span><input id="feature-fill-color" type="color" value="#5578e8" /></label>
+            <label>
+              <span>Opacity</span>
+              <input id="feature-fill-opacity" type="range" min="0" max="100" step="1" value="18" />
+              <output id="feature-fill-opacity-value" for="feature-fill-opacity">18%</output>
+            </label>
+          </fieldset>
         </div>
       </section>
 
