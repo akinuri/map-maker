@@ -668,6 +668,8 @@ elements.importFile.addEventListener("change", async () => {
 elements.exportButton.addEventListener("click", exportGeoJSON);
 
 document.addEventListener("keydown", (event) => {
+  if (elements.aboutDialog.open) return;
+
   if (event.key === "Escape") {
     if (interactionMode === null) setInteractionMode("select");
   }
