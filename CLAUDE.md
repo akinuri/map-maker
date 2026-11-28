@@ -8,7 +8,9 @@ No build step, package manager, linter or test suite. It is a static site: `inde
 
 ## Commits
 
-Commit messages follow `git.md`: `(type) scope: description`, e.g. `(fix) import: skip unsupported features`. Types include `feat`, `fix`, `refactor`, `docs`, `ui`, `ux`, `deps` and `chore`. Use one commit per logical change.
+Commit messages follow `git.md`: `(type) scope: description`, e.g. `(fix) import: skip unsupported features`. Types include `feat`, `fix`, `refactor`, `docs`, `ui`, `ux`, `deps` and `chore`.
+
+When to commit: if the work is a single change, **don't commit it**. Leave it in the working tree so the owner can try it and ask for adjustments, which then belong to the same change. If the work splits into several logical changes, commit each one separately.
 
 ## Architecture (current state)
 
