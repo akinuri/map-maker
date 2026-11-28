@@ -214,6 +214,33 @@
             <label class="check"><input id="label-bold" type="checkbox" checked /><span>Bold</span></label>
             <label class="check"><input id="label-halo" type="checkbox" checked /><span>White outline</span></label>
           </fieldset>
+
+          <!-- The style newly drawn (and unstyled imported) shapes start with. -->
+          <fieldset id="defaults-section" class="section">
+            <legend>New shapes</legend>
+            <label for="default-color" title="Also the colour of new points"><span>Stroke</span><input id="default-color" type="color" value="#5578e8" /></label>
+            <label>
+              <span>Width</span>
+              <input id="default-stroke-width" type="range" min="1" max="12" step="1" value="3" data-default="3" title="Double-click to reset" />
+              <output id="default-stroke-width-value" for="default-stroke-width">3 px</output>
+            </label>
+            <label>
+              <span>Opacity</span>
+              <input id="default-stroke-opacity" type="range" min="0" max="100" step="1" value="90" data-default="90" title="Double-click to reset" />
+              <output id="default-stroke-opacity-value" for="default-stroke-opacity">90%</output>
+            </label>
+            <label class="check"><input id="default-fill" type="checkbox" checked /><span>Fill areas</span></label>
+            <label for="default-fill-color"><span>Fill</span><input id="default-fill-color" type="color" value="#5578e8" /></label>
+            <label>
+              <span>Opacity</span>
+              <input id="default-fill-opacity" type="range" min="0" max="100" step="1" value="18" data-default="18" title="Double-click to reset" />
+              <output id="default-fill-opacity-value" for="default-fill-opacity">18%</output>
+            </label>
+            <div class="button-row">
+              <button id="default-from-selected" type="button" class="small-button" title="Use the selected shape's style for new shapes" disabled>Copy selected</button>
+              <button id="default-reset" type="button" class="small-button" title="Back to the built-in style">Reset</button>
+            </div>
+          </fieldset>
         </div>
       </details>
     </aside>

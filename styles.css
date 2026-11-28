@@ -412,6 +412,24 @@ button svg .fill {
   opacity: 0.4;
 }
 
+/* Small text buttons in a card (Settings: New shapes). */
+.panel .button-row {
+  display: flex;
+  gap: 6px;
+}
+
+.panel .small-button {
+  flex: 1;
+  padding: 4px 8px;
+  border-color: var(--border);
+  background: rgba(255, 255, 255, 0.7);
+  font-size: 12.5px;
+}
+
+.panel .small-button:hover:not(:disabled) {
+  background: #fff;
+}
+
 /* Measurements in the Selected shape card: read-only rows, values selectable for copying. */
 .panel .measurements {
   display: grid;

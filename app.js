@@ -85,6 +85,17 @@ const elements = {
   labelColor: document.getElementById("label-color"),
   labelBold: document.getElementById("label-bold"),
   labelHalo: document.getElementById("label-halo"),
+  defaultColor: document.getElementById("default-color"),
+  defaultStrokeWidth: document.getElementById("default-stroke-width"),
+  defaultStrokeWidthValue: document.getElementById("default-stroke-width-value"),
+  defaultStrokeOpacity: document.getElementById("default-stroke-opacity"),
+  defaultStrokeOpacityValue: document.getElementById("default-stroke-opacity-value"),
+  defaultFill: document.getElementById("default-fill"),
+  defaultFillColor: document.getElementById("default-fill-color"),
+  defaultFillOpacity: document.getElementById("default-fill-opacity"),
+  defaultFillOpacityValue: document.getElementById("default-fill-opacity-value"),
+  defaultFromSelected: document.getElementById("default-from-selected"),
+  defaultReset: document.getElementById("default-reset"),
   deleteFeatureButton: document.getElementById("delete-feature-button"),
   importButton: document.getElementById("import-button"),
   importFile: document.getElementById("import-file"),
@@ -389,17 +400,34 @@ function clampNumber(value, min, max, fallback) {
 }
 
 // Reads a style from GeoJSON properties (older saves only have `color`, used for both).
-function styleFromProperties(properties, kind) {
-  const color = [kind === "Point" ? properties["marker-color"] : properties.stroke, properties.color]
-    .find(isValidColor) ?? DEFAULT_COLOR;
+// The built-in style, and the one new shapes start with (Settings: New shapes; points use `color`).
+const BUILTIN_STYLE = { color: DEFAULT_COLOR, strokeWidth: 3, strokeOpacity: 0.9, fill: true, fillColor: DEFAULT_COLOR, fillOpacity: 0.18 };
+let defaultStyle = { ...BUILTIN_STYLE };
+
+function readDefaultStyle(saved) {
+  return {
+    color: isValidColor(saved?.color) ? saved.color : BUILTIN_STYLE.color,
+    strokeWidth: clampNumber(saved?.strokeWidth, 1, 12, BUILTIN_STYLE.strokeWidth),
+    strokeOpacity: clampNumber(saved?.strokeOpacity, 0, 1, BUILTIN_STYLE.strokeOpacity),
+    fill: typeof saved?.fill === "boolean" ? saved.fill : BUILTIN_STYLE.fill,
+    fillColor: isValidColor(saved?.fillColor) ? saved.fillColor : BUILTIN_STYLE.fillColor,
+    fillOpacity: clampNumber(saved?.fillOpacity, 0, 1, BUILTIN_STYLE.fillOpacity),
+  };
+}
+
+// Reads a shape's style from its properties; anything missing comes from `base` (the built-in style
+// for saved shapes, the New shapes default for drawn and imported ones).
+function styleFromProperties(properties, kind, base = BUILTIN_STYLE) {
+  const ownColor = [kind === "Point" ? properties["marker-color"] : properties.stroke, properties.color].find(isValidColor);
+  const color = ownColor ?? base.color;
   const style = {
     color,
-    fillColor: [properties.fill, properties.color].find(isValidColor) ?? color,
-    strokeWidth: clampNumber(properties["stroke-width"], 1, 12, 3),
-    strokeOpacity: clampNumber(properties["stroke-opacity"], 0, 1, 0.9),
-    fillOpacity: clampNumber(properties["fill-opacity"], 0, 1, 0.18),
+    fillColor: [properties.fill, properties.color].find(isValidColor) ?? (ownColor ?? base.fillColor),
+    strokeWidth: clampNumber(properties["stroke-width"], 1, 12, base.strokeWidth),
+    strokeOpacity: clampNumber(properties["stroke-opacity"], 0, 1, base.strokeOpacity),
+    fillOpacity: clampNumber(properties["fill-opacity"], 0, 1, base.fillOpacity),
     stroke: properties.mapStroke !== false,
-    fill: kind === "Area" && properties.mapFill !== false,
+    fill: kind === "Area" && (properties.mapFill === undefined ? base.fill : properties.mapFill !== false),
   };
   if (kind !== "Area") style.stroke = true; // lines are only stroke; points don't use these
   if (kind === "Area" && !style.stroke && !style.fill) style.stroke = true; // never invisible
@@ -513,6 +541,25 @@ function setRange(input, output, value, suffix) {
 
 // Fills the Selected shape card's style controls. Points: one colour. Lines: stroke only (always on).
 // Areas: stroke and fill, each switchable, but not both off (its checkbox is disabled).
+// Settings: New shapes. Fills its inputs from `defaultStyle`; Copy selected needs a selected shape.
+function syncDefaultInputs() {
+  elements.defaultColor.value = defaultStyle.color;
+  setRange(elements.defaultStrokeWidth, elements.defaultStrokeWidthValue, defaultStyle.strokeWidth, " px");
+  setRange(elements.defaultStrokeOpacity, elements.defaultStrokeOpacityValue, Math.round(defaultStyle.strokeOpacity * 100), "%");
+  elements.defaultFill.checked = defaultStyle.fill;
+  elements.defaultFillColor.value = defaultStyle.fillColor;
+  setRange(elements.defaultFillOpacity, elements.defaultFillOpacityValue, Math.round(defaultStyle.fillOpacity * 100), "%");
+  elements.defaultFromSelected.disabled = !records.has(selectedId);
+}
+
+// Copy selected: a point gives its colour; a line its stroke; an area its stroke and fill.
+function defaultStyleFrom(record) {
+  if (record.kind === "Point") return { ...defaultStyle, color: record.color };
+  const stroke = { color: record.color, strokeWidth: record.strokeWidth, strokeOpacity: record.strokeOpacity };
+  if (record.kind === "Line") return { ...defaultStyle, ...stroke };
+  return { ...stroke, fill: record.fill, fillColor: record.fillColor, fillOpacity: record.fillOpacity };
+}
+
 function updateStyleInputs(record) {
   const isPoint = record.kind === "Point";
   const isArea = record.kind === "Area";
@@ -698,6 +745,7 @@ function saveProject(isEdit = true) {
           backgroundColor,
           showLabels,
           labelStyle,
+          defaultStyle,
           center: [center.lat, center.lng],
           zoom: map.getZoom(),
           layers: userLayers.map(({ id, name, visible, collapsed }) => ({ id, name, visible, collapsed })),
@@ -1350,6 +1398,7 @@ function updateProperties() {
   elements.mapOpacityValue.textContent = `${percent}%`;
 
   const record = records.get(selectedId);
+  elements.defaultFromSelected.disabled = !record; // Settings: New shapes, Copy selected
   elements.properties.hidden = !record;
   if (!record) return;
   if (document.activeElement !== elements.featureName) elements.featureName.value = record.name;
@@ -1436,8 +1485,9 @@ function selectFeature(id, moveToFeature = false) {
 }
 
 // Adds a shape to a user layer: `layerId` null puts it out of layers (at the bottom of the top
-// level); undefined or unknown means the active layer.
-function addFeature(layer, properties = {}, layerId = undefined) {
+// level); undefined or unknown means the active layer. `styleBase` fills in style the properties
+// don't have: the built-in style for saved shapes, the New shapes default for drawn / imported ones.
+function addFeature(layer, properties = {}, layerId = undefined, styleBase = BUILTIN_STYLE) {
   // Layer, visibility and style live on the record, not in the stored properties.
   const { layerId: _savedLayerId, mapLayer: _layerName, mapHidden, ...rest } = properties;
   // id / name / kind are record fields too; written back by updateFeatureProperties.
@@ -1446,7 +1496,7 @@ function addFeature(layer, properties = {}, layerId = undefined) {
   const hidden = mapHidden === true;
   const id = typeof properties.id === "string" ? properties.id : createId();
   const kind = featureType(layer);
-  const style = styleFromProperties(properties, kind);
+  const style = styleFromProperties(properties, kind, styleBase);
   const name = typeof properties.name === "string" && properties.name.trim()
     ? properties.name.trim().slice(0, 80)
     : `${kind} ${++featureNumber}`;
@@ -1547,6 +1597,8 @@ function loadProject(project) {
   setBackgroundColor(project.backgroundColor);
   showLabels = project.showLabels === true;
   labelStyle = readLabelStyle(project.labelStyle);
+  defaultStyle = readDefaultStyle(project.defaultStyle);
+  syncDefaultInputs();
   applyLabelStyle();
 
   if (
@@ -1658,7 +1710,7 @@ async function importGeoJSON(file) {
       let target = activeLayer();
       if (layerName) target = userLayers.find((userLayer) => userLayer.name === layerName) ?? createLayer(layerName);
       if (!target.visible) setLayerVisible(target.id, true);
-      addFeature(layer, properties, target.id);
+      addFeature(layer, properties, target.id, defaultStyle);
     });
     frameLayers(layers.map(({ layer }) => layer)); // show what came in
     saveProject();
@@ -1716,19 +1768,19 @@ document.querySelectorAll("[data-mode]").forEach((button) => {
     setLayerVisible(activeLayer().id, true); // drawing into a hidden layer would show nothing
     map.pm.enableDraw(button.dataset.mode, {
       continueDrawing: false,
-      pathOptions: {
-        color: DEFAULT_COLOR,
-        fillColor: DEFAULT_COLOR,
-        fillOpacity: 0.18,
-        opacity: 0.9,
-        weight: 3,
+      pathOptions: { // the preview while drawing: the New shapes style
+        color: defaultStyle.color,
+        opacity: defaultStyle.strokeOpacity,
+        weight: defaultStyle.strokeWidth,
+        fillColor: defaultStyle.fillColor,
+        fillOpacity: defaultStyle.fill ? defaultStyle.fillOpacity : 0,
       },
     });
   });
 });
 
 map.on("pm:create", (event) => {
-  const record = addFeature(event.layer);
+  const record = addFeature(event.layer, {}, undefined, defaultStyle);
   placeRecord(record, record.layerId, 0); // new shapes go on top (the top of the list)
   setInteractionMode("select");
   selectFeature(record.id);
@@ -1793,6 +1845,34 @@ elements.showLabels.addEventListener("input", () => {
   applyLabelStyle();
   saveView();
 });
+
+// Settings: New shapes (a setting like the others: saved with the view, not an undo step).
+function setDefaultStyle(style) {
+  defaultStyle = readDefaultStyle(style);
+  syncDefaultInputs();
+  saveView();
+}
+
+[
+  "defaultColor", "defaultStrokeWidth", "defaultStrokeOpacity",
+  "defaultFill", "defaultFillColor", "defaultFillOpacity",
+].forEach((key) => {
+  elements[key].addEventListener("input", () => setDefaultStyle({
+    color: elements.defaultColor.value,
+    strokeWidth: elements.defaultStrokeWidth.value,
+    strokeOpacity: Number(elements.defaultStrokeOpacity.value) / 100,
+    fill: elements.defaultFill.checked,
+    fillColor: elements.defaultFillColor.value,
+    fillOpacity: Number(elements.defaultFillOpacity.value) / 100,
+  }));
+});
+
+elements.defaultFromSelected.addEventListener("click", () => {
+  const record = records.get(selectedId);
+  if (record) setDefaultStyle(defaultStyleFrom(record));
+});
+
+elements.defaultReset.addEventListener("click", () => setDefaultStyle(BUILTIN_STYLE));
 
 ["labelSize", "labelColor", "labelBold", "labelHalo"].forEach((key) => {
   elements[key].addEventListener("input", () => {
@@ -1990,5 +2070,6 @@ resetLayers();
 setActiveLayer(userLayers[0].id);
 renderFeatureList();
 applyLabelStyle(); // defaults; a saved map replaces them
+syncDefaultInputs();
 restoreProject();
 resetHistory(); // the loaded map is the first step
