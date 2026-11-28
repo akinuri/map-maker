@@ -120,6 +120,7 @@
         </div>
         <div class="card-body">
           <label><span>Name</span><input id="feature-name" type="text" maxlength="80" /></label>
+          <label class="check" title="Shown when Settings: Show names on map is on"><input id="feature-label" type="checkbox" checked /><span>Name on map</span></label>
           <label><span>Layer</span><select id="feature-layer"></select></label>
           <label id="point-color-row"><span>Color</span><input id="feature-point-color" type="color" value="#5578e8" /></label>
 
@@ -192,6 +193,25 @@
           </button>
         </summary>
         <div id="feature-list" class="feature-list"></div>
+      </details>
+
+      <!-- Map-wide display settings: last in the card stack. -->
+      <details class="card" open>
+        <summary><span>Settings</span></summary>
+        <div class="card-body">
+          <!-- The legend's checkbox is the global switch; the font settings fade while it's off. -->
+          <fieldset id="labels-section" class="section">
+            <legend><label class="check"><input id="show-labels" type="checkbox" /><span>Names on map</span></label></legend>
+            <label>
+              <span>Size</span>
+              <input id="label-size" type="range" min="9" max="24" step="1" value="12" data-default="12" title="Double-click to reset" />
+              <output id="label-size-value" for="label-size">12 px</output>
+            </label>
+            <label><span>Color</span><input id="label-color" type="color" value="#1f2328" /></label>
+            <label class="check"><input id="label-bold" type="checkbox" checked /><span>Bold</span></label>
+            <label class="check"><input id="label-halo" type="checkbox" checked /><span>White outline</span></label>
+          </fieldset>
+        </div>
       </details>
     </aside>
 

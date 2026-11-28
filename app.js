@@ -33,6 +33,10 @@ let interactionMode = "select";
 let activeBasemap = "streets";
 let basemapVisible = true; // the "Map" row in the Layers card
 let basemapOpacity = 1;
+let showLabels = false; // Settings: "Names on map"
+// Settings: how the names look (all labels share it).
+const LABEL_DEFAULTS = { size: 12, color: "#1f2328", bold: true, halo: true };
+let labelStyle = { ...LABEL_DEFAULTS };
 let backgroundColor = DEFAULT_BACKGROUND;
 let baseSelection = null; // "map" / "background" when that row is selected (exclusive with a shape)
 let featureNumber = 0;
@@ -72,6 +76,14 @@ const elements = {
   mapOpacityValue: document.getElementById("map-opacity-value"),
   backgroundProperties: document.getElementById("background-properties"),
   backgroundColor: document.getElementById("background-color"),
+  featureLabel: document.getElementById("feature-label"),
+  showLabels: document.getElementById("show-labels"),
+  labelsSection: document.getElementById("labels-section"),
+  labelSize: document.getElementById("label-size"),
+  labelSizeValue: document.getElementById("label-size-value"),
+  labelColor: document.getElementById("label-color"),
+  labelBold: document.getElementById("label-bold"),
+  labelHalo: document.getElementById("label-halo"),
   deleteFeatureButton: document.getElementById("delete-feature-button"),
   importButton: document.getElementById("import-button"),
   importFile: document.getElementById("import-file"),
@@ -228,7 +240,74 @@ function featureType(layer) {
 // fillOpacity, stroke / fill (on or off; areas only have fill, and never both off).
 // In GeoJSON these are simplestyle properties (stroke, stroke-width, stroke-opacity, fill,
 // fill-opacity, marker-color), so other tools show the same style; off is mapStroke / mapFill false.
-const STYLE_KEYS = ["color", "stroke", "stroke-width", "stroke-opacity", "fill", "fill-opacity", "marker-color", "mapStroke", "mapFill"];
+const STYLE_KEYS = ["color", "stroke", "stroke-width", "stroke-opacity", "fill", "fill-opacity", "marker-color", "mapStroke", "mapFill", "mapLabel"];
+
+// --- Names on the map ---
+// A shape's name shows on the map when the global "Show names on map" setting is on and the shape's
+// own "Name on map" is on (the default). Leaflet permanent tooltips, not clickable: areas at their
+// centre, lines at their middle, points to the right of the marker.
+function labelElement(text) {
+  const span = document.createElement("span");
+  span.textContent = text; // plain text: names aren't HTML
+  return span;
+}
+
+function applyLabels() {
+  records.forEach((record) => {
+    const tooltip = record.layer.getTooltip();
+    if (!(showLabels && record.label)) {
+      if (tooltip) record.layer.unbindTooltip();
+      return;
+    }
+    if (tooltip) {
+      if (tooltip.getContent()?.textContent !== record.name) record.layer.setTooltipContent(labelElement(record.name));
+      return;
+    }
+    const isPoint = record.kind === "Point";
+    record.layer.bindTooltip(labelElement(record.name), {
+      permanent: true,
+      interactive: false,
+      className: "shape-label",
+      direction: isPoint ? "right" : "center",
+      offset: isPoint ? [8, 0] : [0, 0],
+    });
+  });
+}
+
+// Reads a saved label style, falling back to the defaults field by field.
+function readLabelStyle(saved) {
+  return {
+    size: clampNumber(saved?.size, 9, 24, LABEL_DEFAULTS.size),
+    color: isValidColor(saved?.color) ? saved.color : LABEL_DEFAULTS.color,
+    bold: typeof saved?.bold === "boolean" ? saved.bold : LABEL_DEFAULTS.bold,
+    halo: typeof saved?.halo === "boolean" ? saved.halo : LABEL_DEFAULTS.halo,
+  };
+}
+
+// Puts the label style into the CSS variables .shape-label uses, syncs the Settings inputs, and
+// re-centres the open labels (their size changed).
+function applyLabelStyle() {
+  const root = document.documentElement.style;
+  root.setProperty("--label-size", `${labelStyle.size}px`);
+  root.setProperty("--label-color", labelStyle.color);
+  root.setProperty("--label-weight", labelStyle.bold ? "600" : "400");
+  root.setProperty("--label-halo", labelStyle.halo ? "0 0 2px #fff, 0 0 2px #fff, 0 0 3px #fff, 0 0 4px #fff" : "none");
+  elements.showLabels.checked = showLabels;
+  elements.labelsSection.disabled = !showLabels; // the legend's checkbox stays usable
+  setRange(elements.labelSize, elements.labelSizeValue, labelStyle.size, " px");
+  elements.labelColor.value = labelStyle.color;
+  elements.labelBold.checked = labelStyle.bold;
+  elements.labelHalo.checked = labelStyle.halo;
+  records.forEach((record) => record.layer.getTooltip()?.update());
+}
+
+// After a shape's geometry changes: its label goes back to its (new) centre.
+function refreshLabelPosition(record) {
+  if (record.layer.getTooltip() && map.hasLayer(record.layer)) {
+    record.layer.closeTooltip();
+    record.layer.openTooltip();
+  }
+}
 
 function clampNumber(value, min, max, fallback) {
   const number = Number(value);
@@ -254,7 +333,8 @@ function styleFromProperties(properties, kind) {
 }
 
 function styleProperties(record) {
-  if (record.kind === "Point") return { "marker-color": record.color };
+  const label = record.label ? {} : { mapLabel: false }; // its name on the map (see applyLabels)
+  if (record.kind === "Point") return { "marker-color": record.color, ...label };
   const properties = {
     stroke: record.color,
     "stroke-width": record.strokeWidth,
@@ -266,7 +346,7 @@ function styleProperties(record) {
     if (!record.fill) properties.mapFill = false;
   }
   if (!record.stroke) properties.mapStroke = false;
-  return properties;
+  return { ...properties, ...label };
 }
 
 // --- Selection outline ---
@@ -542,6 +622,8 @@ function saveProject(isEdit = true) {
           basemapVisible,
           basemapOpacity,
           backgroundColor,
+          showLabels,
+          labelStyle,
           center: [center.lat, center.lng],
           zoom: map.getZoom(),
           layers: userLayers.map(({ id, name, visible, collapsed }) => ({ id, name, visible, collapsed })),
@@ -1174,6 +1256,7 @@ function renderFeatureList() {
   elements.featureList.append(...renderBaseLayers()); // last: they're drawn below everything
 
   applyDrawOrder(); // the map follows the list
+  applyLabels();
   refreshSelectionOutline(); // after the restacking, so it's on top
   initTooltips(elements.featureList);
   const input =elements.featureList.querySelector(".layer-name-input");
@@ -1197,6 +1280,7 @@ function updateProperties() {
   if (!record) return;
   if (document.activeElement !== elements.featureName) elements.featureName.value = record.name;
   updateStyleInputs(record);
+  elements.featureLabel.checked = record.label;
   elements.featureLayer.replaceChildren(
     new Option("None", ""),
     ...userLayers.map((userLayer) => new Option(userLayer.name, userLayer.id)),
@@ -1294,7 +1378,8 @@ function addFeature(layer, properties = {}, layerId = undefined) {
   const userLayer = layerId === null ? null : findLayer(layerId) ?? activeLayer();
 
   featureNumber = Math.max(featureNumber, Number(name.match(/\d+$/)?.[0]) || 0);
-  const record = { id, kind, ...style, name, layer, layerId: userLayer?.id ?? null, hidden, properties: ownProperties };
+  const label = properties.mapLabel !== false;
+  const record = { id, kind, ...style, label, name, layer, layerId: userLayer?.id ?? null, hidden, properties: ownProperties };
   records.set(id, record);
   if (!userLayer) rootOrder.push({ kind: "shape", id });
   updateFeatureProperties(record);
@@ -1302,7 +1387,10 @@ function addFeature(layer, properties = {}, layerId = undefined) {
   if (hidden) containerGroup(record).removeLayer(layer); // Geoman may have put a new shape there already
   else containerGroup(record).addLayer(layer);
   layer.on("click", () => selectFeature(id));
-  layer.on("pm:edit pm:dragend pm:markerdragend", saveProject);
+  layer.on("pm:edit pm:dragend pm:markerdragend", () => {
+    refreshLabelPosition(record);
+    saveProject();
+  });
   if (containerVisible(record) && !hidden) applyInteractionMode(layer);
   renderFeatureList();
   return record;
@@ -1378,6 +1466,9 @@ function loadProject(project) {
   setBasemapVisible(project.basemapVisible !== false);
   setBasemapOpacity(Number.isFinite(project.basemapOpacity) ? project.basemapOpacity : 1);
   setBackgroundColor(project.backgroundColor);
+  showLabels = project.showLabels === true;
+  labelStyle = readLabelStyle(project.labelStyle);
+  applyLabelStyle();
 
   if (
     Array.isArray(project.center) &&
@@ -1606,6 +1697,37 @@ elements.mapOpacity.addEventListener("input", () => {
   saveView();
 });
 
+// A shape's own "Name on map" (an edit: undoable, saved with the shape).
+elements.featureLabel.addEventListener("input", () => {
+  const record = records.get(selectedId);
+  if (!record) return;
+  record.label = elements.featureLabel.checked;
+  updateFeatureProperties(record);
+  renderFeatureList();
+  saveProject();
+});
+
+// Settings: names on the map for all shapes (a display setting, like Map / Background).
+elements.showLabels.addEventListener("input", () => {
+  showLabels = elements.showLabels.checked;
+  applyLabels();
+  applyLabelStyle();
+  saveView();
+});
+
+["labelSize", "labelColor", "labelBold", "labelHalo"].forEach((key) => {
+  elements[key].addEventListener("input", () => {
+    labelStyle = readLabelStyle({
+      size: elements.labelSize.value,
+      color: elements.labelColor.value,
+      bold: elements.labelBold.checked,
+      halo: elements.labelHalo.checked,
+    });
+    applyLabelStyle();
+    saveView();
+  });
+});
+
 elements.backgroundColor.addEventListener("input", () => {
   setBackgroundColor(elements.backgroundColor.value);
   elements.featureList.querySelectorAll(".layer-swatch").forEach((paint) => { paint.style.fill = backgroundColor; });
@@ -1788,5 +1910,6 @@ elements.redoButton.addEventListener("click", redo);
 resetLayers();
 setActiveLayer(userLayers[0].id);
 renderFeatureList();
+applyLabelStyle(); // defaults; a saved map replaces them
 restoreProject();
 resetHistory(); // the loaded map is the first step

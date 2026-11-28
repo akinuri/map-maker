@@ -1041,6 +1041,24 @@ button svg .fill {
   }
 }
 
+/* --- Shape names on the map (Leaflet tooltips) --- */
+.leaflet-tooltip.shape-label {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  /* Settings: Names on map (the variables are set by applyLabelStyle in app.js). */
+  color: var(--label-color, #1f2328);
+  font-size: var(--label-size, 12px);
+  font-weight: var(--label-weight, 600);
+  text-shadow: var(--label-halo, 0 0 2px #fff, 0 0 2px #fff, 0 0 3px #fff, 0 0 4px #fff);
+  white-space: nowrap;
+}
+
+.leaflet-tooltip.shape-label::before {
+  display: none; /* no pointer arrow */
+}
+
 @media (pointer: coarse) {
   button.icon {
     width: 40px;

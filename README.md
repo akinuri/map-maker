@@ -9,6 +9,7 @@ A simple map drawing tool that runs in the browser. Draw points, lines and areas
 - **Draw** points, lines and areas, then move them or drag their corners.
 - **Style** each shape: stroke colour, width and opacity, and fill colour and opacity for areas. Stroke and fill can each be turned off.
 - **Layers**: group shapes into layers, or keep them outside any layer. Show or hide them, rename them, and drag shapes to reorder them. The list order is the drawing order: the top of the list is drawn in front.
+- **Names on the map**: show shape names as labels (Settings: Names on map), set their size, colour, weight and outline, and turn them off for single shapes.
 - **Background**: street map or satellite imagery, with adjustable opacity and a background colour behind it.
 - **Find a place** by name or by `lat, lon`, or jump to your own location.
 - **Focus** (F) zooms to the selected shape, or to all shapes.
