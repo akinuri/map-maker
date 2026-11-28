@@ -6,6 +6,10 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 No build step, package manager, linter or test suite. It is a static site: `index.html` loads `styles.css` and `app.js` plus CDN libraries (Leaflet 1.9.4, Leaflet-Geoman free 2.18.3, Popper 2.11.8, Tippy 6.3.7 from unpkg). Open `index.html` in a browser, or serve the folder (e.g. `npx serve .` or `python -m http.server`) so geolocation and fetch behave as they do on a real origin. Internet access is needed for libraries, map tiles and place search.
 
+## Commits
+
+Commit messages follow `git.md`: `(type) scope: description`, e.g. `(fix) import: skip unsupported features`. Types include `feat`, `fix`, `refactor`, `docs`, `ui`, `ux`, `deps` and `chore`. Use one commit per logical change.
+
 ## Architecture (current state)
 
 All logic is in one script, `app.js`, run as a classic (non-module) script against the globals `L` and `tippy`.
