@@ -521,6 +521,14 @@ button svg .fill {
   border-radius: 0;
 }
 
+/* Only one divider above the fixed rows. */
+.base-layer + .base-layer {
+  margin-top: 0;
+  padding-top: 0;
+  border-top: 0;
+}
+
+
 .base-layer.is-selected > .layer-row {
   background: rgba(42, 109, 244, 0.12);
 }
