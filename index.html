@@ -127,7 +127,8 @@
           <!-- Lines and areas. The legend's checkbox stays usable when the fieldset is disabled (off). -->
           <fieldset id="stroke-section" class="section">
             <legend><label class="check"><input id="feature-stroke" type="checkbox" checked /><span>Stroke</span></label></legend>
-            <label>
+            <!-- for=: without it the label would belong to the copy button (its first control). -->
+            <label for="feature-color">
               <span>Color</span>
               <button id="stroke-from-fill" type="button" class="copy-color" aria-label="Use the fill colour" title="Use the fill colour">
                 <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2" /><path d="M16 8V5.5A1.5 1.5 0 0 0 14.5 4h-9A1.5 1.5 0 0 0 4 5.5v9A1.5 1.5 0 0 0 5.5 16H8" /></svg>
@@ -149,7 +150,7 @@
           <!-- Areas only. -->
           <fieldset id="fill-section" class="section">
             <legend><label class="check"><input id="feature-fill" type="checkbox" checked /><span>Fill</span></label></legend>
-            <label>
+            <label for="feature-fill-color">
               <span>Color</span>
               <button id="fill-from-stroke" type="button" class="copy-color" aria-label="Use the stroke colour" title="Use the stroke colour">
                 <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2" /><path d="M16 8V5.5A1.5 1.5 0 0 0 14.5 4h-9A1.5 1.5 0 0 0 4 5.5v9A1.5 1.5 0 0 0 5.5 16H8" /></svg>
