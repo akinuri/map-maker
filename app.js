@@ -55,6 +55,7 @@ const elements = {
   locationStatus: document.getElementById("location-status"),
   findMeButton: document.getElementById("find-me-button"),
   aboutButton: document.getElementById("about-button"),
+  focusButton: document.getElementById("focus-button"),
   tipsButton: document.getElementById("tips-button"),
   aboutDialog: document.getElementById("about-dialog"),
   aboutCloseButton: document.getElementById("about-close-button"),
@@ -655,6 +656,42 @@ function updateProperties() {
   elements.featureLayer.value = record.layerId;
 }
 
+// Map padding that keeps framed shapes clear of the floating bars and cards.
+function viewPadding() {
+  const tools = document.querySelector(".tools").getBoundingClientRect();
+  const toolbar = document.querySelector(".toolbar").getBoundingClientRect();
+  const panel = document.querySelector(".panel").getBoundingClientRect();
+  const bottomSheet = window.matchMedia("(max-width: 860px)").matches; // cards at the bottom
+  return {
+    paddingTopLeft: [tools.right + 16, toolbar.bottom + 16],
+    paddingBottomRight: bottomSheet
+      ? [16, window.innerHeight - panel.top + 16]
+      : [window.innerWidth - panel.left + 4, 32],
+  };
+}
+
+// Zooms to show the given shapes (Leaflet layers); false if there are none.
+function frameLayers(leafletLayers, maxZoom = 17) {
+  const bounds = L.latLngBounds([]);
+  leafletLayers.forEach((leafletLayer) => {
+    bounds.extend(leafletLayer.getBounds ? leafletLayer.getBounds() : leafletLayer.getLatLng());
+  });
+  if (!bounds.isValid()) return false;
+  map.fitBounds(bounds, { ...viewPadding(), maxZoom });
+  return true;
+}
+
+// Focus (F): the selected shape, else every shape in a visible layer.
+function focusView() {
+  const selected = records.get(selectedId);
+  const shapes = selected
+    ? [selected]
+    : Array.from(records.values()).filter((record) => findLayer(record.layerId)?.visible);
+  if (!frameLayers(shapes.map((record) => record.layer))) {
+    showStatus(elements.locationStatus, "Nothing to focus on: there are no visible shapes.");
+  }
+}
+
 function selectFeature(id, moveToFeature = false) {
   if (id !== selectedId) elements.featureName.blur();
   records.get(selectedId)?.layer.getElement()?.classList.remove("is-selected-shape");
@@ -665,7 +702,7 @@ function selectFeature(id, moveToFeature = false) {
   if (moveToFeature && selectedId) {
     const layer = records.get(selectedId).layer;
     if (layer.getBounds) {
-      map.fitBounds(layer.getBounds(), { maxZoom: Math.max(map.getZoom(), 15), padding: [40, 40] });
+      frameLayers([layer], Math.max(map.getZoom(), 15));
     } else {
       map.flyTo(layer.getLatLng(), Math.max(map.getZoom(), 14));
     }
@@ -859,6 +896,7 @@ async function importGeoJSON(file) {
       if (!target.visible) setLayerVisible(target.id, true);
       addFeature(layer, properties, target.id);
     });
+    frameLayers(layers.map(({ layer }) => layer)); // show what came in
     saveProject();
     showStatus(elements.fileStatus, `Imported ${layers.length} shape${layers.length === 1 ? "" : "s"}.` +
       (skipped ? ` Skipped ${skipped} invalid or unsupported feature${skipped === 1 ? "" : "s"}.` : ""));
@@ -1026,6 +1064,7 @@ elements.aboutButton.addEventListener("click", () => {
 });
 
 elements.tipsButton.addEventListener("click", () => setAllTips(!shownTips));
+elements.focusButton.addEventListener("click", focusView);
 window.addEventListener("resize", refreshAllTips);
 document.addEventListener("click", (event) => {
   if (!event.target.closest?.("#tips-button")) refreshAllTips();
@@ -1076,9 +1115,14 @@ document.addEventListener("keydown", (event) => {
     if (interactionMode === null) setInteractionMode("select");
   }
 
+  if (["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement.tagName)) return;
+
   if ((event.key === "Delete" || event.key === "Backspace") && selectedId) {
-    if (["INPUT", "TEXTAREA"].includes(document.activeElement.tagName)) return;
     removeFeature(selectedId);
+  }
+
+  if (event.key.toLowerCase() === "f" && !event.ctrlKey && !event.metaKey && !event.altKey) {
+    focusView();
   }
 });
 
