@@ -265,6 +265,72 @@ function styleProperties(record) {
   return properties;
 }
 
+// --- Selection outline ---
+// A dashed line a little outside the selected path, following its shape, so its own stroke and fill
+// stay as they are. It is a wide dashed copy of the path, masked so only a thin band just outside
+// the shape's edge shows (a mask path covers the shape: its stroke plus a gap, and an area's inside).
+// A MutationObserver keeps both copies on the path's `d` (zoom, pan, move, vertex edits).
+const SVG_NS = "http://www.w3.org/2000/svg";
+const OUTLINE_GAP = 3; // px between the shape's edge and the outline
+const OUTLINE_WIDTH = 2;
+let selectionOutline = null; // { observer, nodes } while shown
+
+function clearSelectionOutline() {
+  if (!selectionOutline) return;
+  selectionOutline.observer.disconnect();
+  selectionOutline.nodes.forEach((node) => node.remove());
+  selectionOutline = null;
+}
+
+function svgElement(name, attributes) {
+  const element = document.createElementNS(SVG_NS, name);
+  Object.entries(attributes).forEach(([key, value]) => element.setAttribute(key, String(value)));
+  return element;
+}
+
+function refreshSelectionOutline() {
+  clearSelectionOutline();
+  const record = records.get(selectedId);
+  if (!record || record.layer instanceof L.Marker || !map.hasLayer(record.layer)) return; // points: CSS
+  const path = record.layer.getElement();
+  if (!path?.ownerSVGElement) return;
+
+  const covered = (record.stroke ? record.strokeWidth : 0) + 2 * OUTLINE_GAP;
+  const far = { x: -1e6, y: -1e6, width: 2e6, height: 2e6 };
+  const hole = svgElement("path", {
+    fill: record.kind === "Area" ? "black" : "none",
+    stroke: "black",
+    "stroke-width": covered,
+    "stroke-linejoin": "round",
+    "stroke-linecap": "round",
+  });
+  const mask = svgElement("mask", { id: "selection-outline-mask", maskUnits: "userSpaceOnUse", ...far });
+  mask.append(svgElement("rect", { ...far, fill: "white" }), hole);
+  const defs = svgElement("defs", {});
+  defs.append(mask);
+  const outline = svgElement("path", {
+    class: "selection-outline",
+    fill: "none",
+    "stroke-width": covered + 2 * OUTLINE_WIDTH,
+    "stroke-dasharray": "6 5",
+    "stroke-linejoin": "round",
+    "stroke-linecap": "butt", // round caps on this wide stroke would fill the gaps
+    mask: "url(#selection-outline-mask)",
+  });
+
+  const sync = () => {
+    const d = path.getAttribute("d") || "";
+    hole.setAttribute("d", d);
+    outline.setAttribute("d", d);
+  };
+  sync();
+  path.ownerSVGElement.append(defs);
+  path.parentNode.append(outline); // after every shape: on top
+  const observer = new MutationObserver(sync);
+  observer.observe(path, { attributes: true, attributeFilter: ["d"] });
+  selectionOutline = { observer, nodes: [defs, outline] };
+}
+
 function applyStyle(record) {
   if (record.layer instanceof L.Marker) {
     record.layer.setIcon(markerIcon(record.color));
@@ -1020,6 +1086,7 @@ function renderFeatureList() {
   elements.featureList.append(...renderBaseLayers()); // last: they're drawn below everything
 
   applyDrawOrder(); // the map follows the list
+  refreshSelectionOutline(); // after the restacking, so it's on top
   initTooltips(elements.featureList);
   const input =elements.featureList.querySelector(".layer-name-input");
   if (input) {

@@ -798,12 +798,16 @@ button svg .fill {
   box-shadow: 0 1px 5px rgb(22 34 56 / 35%);
 }
 
-.leaflet-marker-icon.is-selected-shape .custom-map-marker {
-  box-shadow: 0 0 0 3px #fff, 0 0 0 6px var(--accent);
+/* Selected path: the dashed outline drawn by refreshSelectionOutline() in app.js. */
+.selection-outline {
+  stroke: var(--accent);
+  pointer-events: none;
 }
 
-.leaflet-interactive.is-selected-shape:not(.leaflet-marker-icon) {
-  filter: drop-shadow(0 0 2px #fff) drop-shadow(0 0 3px var(--accent));
+/* Selected point: a dashed ring a little outside the marker. */
+.leaflet-marker-icon.is-selected-shape .custom-map-marker {
+  outline: 2px dashed var(--accent);
+  outline-offset: 3px;
 }
 
 .leaflet-container {
