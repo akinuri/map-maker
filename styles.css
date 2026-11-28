@@ -194,14 +194,17 @@ button svg .fill {
 }
 
 /* --- Right cards --- */
+/* The padding leaves room for the cards' shadows, which the scrolling panel would clip;
+   the panel sits that much further out, so the cards stay 12px from the edges. */
 .panel {
   position: fixed;
   z-index: 1000;
-  top: 12px;
-  right: 12px;
+  top: 0;
+  right: 0;
   display: flex;
-  width: var(--card-w);
-  max-height: calc(100% - 60px); /* clear of the zoom buttons below */
+  width: calc(var(--card-w) + 24px);
+  max-height: calc(100% - 48px); /* clear of the zoom buttons below */
+  padding: 12px 12px 16px;
   flex-direction: column;
   gap: 10px;
   overflow-y: auto;
@@ -209,9 +212,15 @@ button svg .fill {
   scrollbar-color: rgba(43, 45, 49, 0.3) transparent;
 }
 
+/* Clicks in the padding around the cards reach the map. */
+.panel {
+  pointer-events: none;
+}
+
 .panel .card {
   flex-shrink: 0;
   overflow: hidden;
+  pointer-events: auto;
 }
 
 .panel .card[hidden] {
@@ -658,11 +667,12 @@ button svg .fill {
 
   .panel {
     top: auto;
-    right: 8px;
-    bottom: 8px;
-    left: 60px;
+    right: 0;
+    bottom: 0;
+    left: 52px;
     width: auto;
     max-height: 40%;
+    padding: 12px 8px 8px;
   }
 
   .status-stack {
