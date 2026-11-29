@@ -222,15 +222,16 @@ button svg .fill {
   right: calc(var(--card-w) + 12px);
 }
 
-/* Clicks in the padding around the cards reach the map. */
-.panel {
+/* The column takes the pointer itself (not only its cards): its scrollbar, the gaps between cards
+   and its edges are the column's, so dragging or scrolling there never pans or zooms the map. Only
+   the Selected shape column while it shows no card lets everything through (it's just padding). */
+.panel.selection:not(:has(> .card:not([hidden]))) {
   pointer-events: none;
 }
 
 .panel .card {
   flex-shrink: 0;
   overflow: hidden;
-  pointer-events: auto;
 }
 
 .panel .card[hidden] {
@@ -547,7 +548,6 @@ button svg .fill {
   gap: 4px;
   padding: 5px;
   overflow-y: auto;
-  overscroll-behavior: contain; /* scrolling the list doesn't zoom or move the map */
   scrollbar-color: rgba(43, 45, 49, 0.3) transparent;
   scrollbar-width: thin;
 }
