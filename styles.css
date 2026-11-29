@@ -540,10 +540,10 @@ button svg .fill {
 }
 
 /* --- Layers and their shapes --- */
-/* The Layers card's body scrolls past half the window's height (the header stays). */
+/* The Layers card's body scrolls past 40% of the window's height (the header stays). */
 .feature-list {
   display: flex;
-  max-height: 50vh;
+  max-height: 40vh;
   flex-direction: column;
   gap: 4px;
   padding: 5px;
