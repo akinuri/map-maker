@@ -53,6 +53,9 @@
         <button type="button" class="icon" data-mode="Polygon" aria-pressed="false" aria-label="Area" title="Area: click to add corners, click the first one to close">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7 12 4l7 5-2 10H7z" /></svg>
         </button>
+        <button type="button" class="icon" data-mode="Text" aria-pressed="false" aria-label="Text" title="Text: click the map to place it, then type">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7V4.5h14V7M12 4.5v15M9 19.5h6" /></svg>
+        </button>
       </div>
     </nav>
 
@@ -119,8 +122,8 @@
           </button>
         </div>
         <div class="card-body">
-          <label class="multiline"><span>Name</span><textarea id="feature-name" rows="1" maxlength="200"></textarea></label>
-          <label class="check" title="Shown when Settings: Show names on map is on"><input id="feature-label" type="checkbox" checked /><span>Name on map</span></label>
+          <label class="multiline"><span id="feature-name-label">Name</span><textarea id="feature-name" rows="1" maxlength="200"></textarea></label>
+          <label id="feature-label-row" class="check" title="Shown when Settings: Show names on map is on"><input id="feature-label" type="checkbox" checked /><span>Name on map</span></label>
           <label><span>Layer</span><select id="feature-layer"></select></label>
           <!-- Size / length / location, filled by updateMeasurements() in app.js. -->
           <dl id="feature-measurements" class="measurements"></dl>
@@ -164,6 +167,19 @@
               <input id="feature-fill-opacity" type="range" min="0" max="100" step="1" value="18" data-default="18" title="Double-click to reset" />
               <output id="feature-fill-opacity-value" for="feature-fill-opacity">18%</output>
             </label>
+          </fieldset>
+
+          <!-- Texts only (Text tool). -->
+          <fieldset id="text-section" class="section" hidden>
+            <legend>Text</legend>
+            <label for="text-color"><span>Color</span><input id="text-color" type="color" value="#1f2328" title="Right-click to reset" /></label>
+            <label>
+              <span>Size</span>
+              <input id="text-size" type="range" min="8" max="48" step="1" value="16" data-default="16" title="Double-click to reset" />
+              <output id="text-size-value" for="text-size">16 px</output>
+            </label>
+            <label class="check"><input id="text-bold" type="checkbox" checked /><span>Bold</span></label>
+            <label class="check"><input id="text-halo" type="checkbox" checked /><span>White outline</span></label>
           </fieldset>
         </div>
       </section>
@@ -261,7 +277,7 @@
       <div class="help-body">
         <section>
           <h3>Using the map</h3>
-          <p>Draw with Point, Line or Area on the left. Select a shape to rename or restyle it; use Move to drag shapes and Edit points to reshape them. Double-click a slider or right-click a colour to reset it.</p>
+          <p>Draw with Point, Line or Area on the left, or place a Text and type it. Select a shape to rename or restyle it; use Move to drag shapes and Edit points to reshape them. Double-click a slider or right-click a colour to reset it.</p>
           <p>New shapes go into the highlighted layer; click a layer to pick it, double-click its name to rename it. Move a shape to another layer by dragging it there or with Layer in the Selected shape card. Hidden layers stay hidden on the map but keep their shapes.</p>
           <p>Changes are saved in this browser. GeoJSON export backs up shapes, not the background or map view; each shape's layer is saved as its <code>mapLayer</code> property. Import adds shapes to the current map, into the layer named by <code>mapLayer</code> (created if missing), else into the highlighted layer. Point, LineString, and Polygon geometries (including their Multi- forms, except MultiPoint) are supported; other features are skipped.</p>
         </section>

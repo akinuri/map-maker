@@ -7,6 +7,7 @@ A simple map drawing tool that runs in the browser. Draw points, lines and areas
 ## Features
 
 - **Draw** points, lines and areas, then move them or drag their corners.
+- **Text**: place free text anywhere on the map (multi-line), with its own colour, size, weight and outline.
 - **Style** each shape: stroke colour, width and opacity, and fill colour and opacity for areas. Stroke and fill can each be turned off. New shapes start with a default style you set in Settings (or copy from a shape).
 - **Layers**: group shapes into layers, or keep them outside any layer. Show or hide them, rename them, and drag shapes to reorder them. The list order is the drawing order: the top of the list is drawn in front.
 - **Measurements**: an area's size and perimeter, a line's length, a point's coordinates; live while you reshape.

@@ -30,6 +30,7 @@ let activeLayerId = null; // new shapes are drawn into this layer
 let renamingLayerId = null;
 let draggedFeatureId = null;
 let interactionMode = "select";
+let placingText = false; // the Text tool: the next map click places a text
 let activeBasemap = "streets";
 let basemapVisible = true; // the "Map" row in the Layers card
 let basemapOpacity = 1;
@@ -54,6 +55,14 @@ const elements = {
   addLayerButton: document.getElementById("add-layer-button"),
   properties: document.getElementById("properties"),
   featureName: document.getElementById("feature-name"),
+  featureNameLabel: document.getElementById("feature-name-label"),
+  featureLabelRow: document.getElementById("feature-label-row"),
+  textSection: document.getElementById("text-section"),
+  textColor: document.getElementById("text-color"),
+  textSize: document.getElementById("text-size"),
+  textSizeValue: document.getElementById("text-size-value"),
+  textBold: document.getElementById("text-bold"),
+  textHalo: document.getElementById("text-halo"),
   featureColor: document.getElementById("feature-color"),
   pointColorRow: document.getElementById("point-color-row"),
   featurePointColor: document.getElementById("feature-point-color"),
@@ -241,8 +250,48 @@ function createId() {
   return `feature-${Date.now()}-${Math.random().toString(36).slice(2)}`;
 }
 
+// --- Text on the map ---
+// A text is a point (a marker) that shows its name as text instead of a dot. In GeoJSON it is a
+// Point with mapText: true and text-size / text-color / text-bold / text-halo.
+// Shared by texts and name labels, so the same settings look the same.
+const TEXT_WEIGHT = { bold: "600", normal: "400" };
+const TEXT_HALO = "0 0 2px #fff, 0 0 2px #fff, 0 0 3px #fff, 0 0 4px #fff";
+const TEXT_DEFAULTS = { color: "#1f2328", textSize: 16, bold: true, halo: true };
+const TEXT_KEYS = ["mapText", "text-size", "text-color", "text-bold", "text-halo"];
+
+// A marker for a text shape (create it with this so featureType knows it's a text).
+function textMarker(latlng) {
+  return L.marker(latlng, { isText: true });
+}
+
+// Markers from GeoJSON: texts or dots.
+function pointToLayer(feature, latlng) {
+  return feature.properties?.mapText === true ? textMarker(latlng) : L.marker(latlng);
+}
+
+function textStyleFrom(properties) {
+  return {
+    color: isValidColor(properties["text-color"]) ? properties["text-color"] : TEXT_DEFAULTS.color,
+    textSize: clampNumber(properties["text-size"], 8, 48, TEXT_DEFAULTS.textSize),
+    bold: typeof properties["text-bold"] === "boolean" ? properties["text-bold"] : TEXT_DEFAULTS.bold,
+    halo: typeof properties["text-halo"] === "boolean" ? properties["text-halo"] : TEXT_DEFAULTS.halo,
+  };
+}
+
+// The text as a marker icon: centred on its point, plain text (names aren't HTML), its own style.
+function textIcon(record) {
+  const text = document.createElement("span");
+  text.className = "map-text";
+  text.textContent = record.name;
+  text.style.color = record.color;
+  text.style.fontSize = `${record.textSize}px`;
+  text.style.fontWeight = record.bold ? TEXT_WEIGHT.bold : TEXT_WEIGHT.normal;
+  text.style.textShadow = record.halo ? TEXT_HALO : "none";
+  return L.divIcon({ className: "map-text-anchor", html: text, iconSize: null, iconAnchor: [0, 0] });
+}
+
 function featureType(layer) {
-  if (layer instanceof L.Marker) return "Point";
+  if (layer instanceof L.Marker) return layer.options.isText ? "Text" : "Point";
   if (layer instanceof L.Polygon) return "Area";
   return "Line";
 }
@@ -252,7 +301,7 @@ function featureType(layer) {
 // fillOpacity, stroke / fill (on or off; areas only have fill, and never both off).
 // In GeoJSON these are simplestyle properties (stroke, stroke-width, stroke-opacity, fill,
 // fill-opacity, marker-color), so other tools show the same style; off is mapStroke / mapFill false.
-const STYLE_KEYS = ["color", "stroke", "stroke-width", "stroke-opacity", "fill", "fill-opacity", "marker-color", "mapStroke", "mapFill", "mapLabel"];
+const STYLE_KEYS = ["color", "stroke", "stroke-width", "stroke-opacity", "fill", "fill-opacity", "marker-color", "mapStroke", "mapFill", "mapLabel", ...TEXT_KEYS];
 
 // --- Names on the map ---
 // A shape's name shows on the map when the global "Show names on map" setting is on and the shape's
@@ -267,7 +316,7 @@ function labelElement(text) {
 function applyLabels() {
   records.forEach((record) => {
     const tooltip = record.layer.getTooltip();
-    if (!(showLabels && record.label)) {
+    if (!(showLabels && record.label) || record.kind === "Text") { // a text shows itself
       if (tooltip) record.layer.unbindTooltip();
       return;
     }
@@ -302,8 +351,8 @@ function applyLabelStyle() {
   const root = document.documentElement.style;
   root.setProperty("--label-size", `${labelStyle.size}px`);
   root.setProperty("--label-color", labelStyle.color);
-  root.setProperty("--label-weight", labelStyle.bold ? "600" : "400");
-  root.setProperty("--label-halo", labelStyle.halo ? "0 0 2px #fff, 0 0 2px #fff, 0 0 3px #fff, 0 0 4px #fff" : "none");
+  root.setProperty("--label-weight", labelStyle.bold ? TEXT_WEIGHT.bold : TEXT_WEIGHT.normal);
+  root.setProperty("--label-halo", labelStyle.halo ? TEXT_HALO : "none");
   elements.showLabels.checked = showLabels;
   elements.labelsSection.disabled = !showLabels; // the legend's checkbox stays usable
   setRange(elements.labelSize, elements.labelSizeValue, labelStyle.size, " px");
@@ -359,7 +408,7 @@ function formatArea(squareMeters) {
 // [label, value] rows for a shape: area + perimeter, length, or location.
 function measurements(record) {
   const layer = record.layer;
-  if (record.kind === "Point") {
+  if (record.kind === "Point" || record.kind === "Text") {
     const { lat, lng } = layer.getLatLng();
     return [["Location", `${lat.toFixed(5)}, ${lng.toFixed(5)}`]];
   }
@@ -435,6 +484,15 @@ function styleFromProperties(properties, kind, base = BUILTIN_STYLE) {
 }
 
 function styleProperties(record) {
+  if (record.kind === "Text") {
+    return {
+      mapText: true,
+      "text-size": record.textSize,
+      "text-color": record.color,
+      "text-bold": record.bold,
+      "text-halo": record.halo,
+    };
+  }
   const label = record.label ? {} : { mapLabel: false }; // its name on the map (see applyLabels)
   if (record.kind === "Point") return { "marker-color": record.color, ...label };
   const properties = {
@@ -518,7 +576,9 @@ function refreshSelectionOutline() {
 }
 
 function applyStyle(record) {
-  if (record.layer instanceof L.Marker) {
+  if (record.kind === "Text") {
+    record.layer.setIcon(textIcon(record));
+  } else if (record.layer instanceof L.Marker) {
     record.layer.setIcon(markerIcon(record.color));
   } else {
     record.layer.setStyle({
@@ -554,7 +614,7 @@ function syncDefaultInputs() {
 
 // Copy selected: a point gives its colour; a line its stroke; an area its stroke and fill.
 function defaultStyleFrom(record) {
-  if (record.kind === "Point") return { ...defaultStyle, color: record.color };
+  if (record.kind === "Point" || record.kind === "Text") return { ...defaultStyle, color: record.color };
   const stroke = { color: record.color, strokeWidth: record.strokeWidth, strokeOpacity: record.strokeOpacity };
   if (record.kind === "Line") return { ...defaultStyle, ...stroke };
   return { ...stroke, fill: record.fill, fillColor: record.fillColor, fillOpacity: record.fillOpacity };
@@ -563,9 +623,20 @@ function defaultStyleFrom(record) {
 function updateStyleInputs(record) {
   const isPoint = record.kind === "Point";
   const isArea = record.kind === "Area";
+  const isText = record.kind === "Text";
   elements.pointColorRow.hidden = !isPoint;
-  elements.strokeSection.hidden = isPoint;
+  elements.strokeSection.hidden = isPoint || isText;
   elements.fillSection.hidden = !isArea;
+  elements.textSection.hidden = !isText;
+  elements.featureNameLabel.textContent = isText ? "Text" : "Name";
+  elements.featureLabelRow.hidden = isText; // a text always shows itself
+  if (isText) {
+    elements.textColor.value = record.color;
+    setRange(elements.textSize, elements.textSizeValue, record.textSize, " px");
+    elements.textBold.checked = record.bold;
+    elements.textHalo.checked = record.halo;
+    return;
+  }
 
   elements.featurePointColor.value = record.color;
   elements.featureColor.value = record.color;
@@ -1499,7 +1570,9 @@ function addFeature(layer, properties = {}, layerId = undefined, styleBase = BUI
   const hidden = mapHidden === true;
   const id = typeof properties.id === "string" ? properties.id : createId();
   const kind = featureType(layer);
-  const style = styleFromProperties(properties, kind, styleBase);
+  const style = kind === "Text"
+    ? { ...styleFromProperties(properties, kind, styleBase), ...textStyleFrom(properties) }
+    : styleFromProperties(properties, kind, styleBase);
   const name = typeof properties.name === "string" && properties.name.trim()
     ? properties.name.trim().slice(0, 200)
     : `${kind} ${++featureNumber}`;
@@ -1565,7 +1638,7 @@ function loadShapes(layers, features, root, activeId) {
   setActiveLayer(findLayer(activeId)?.id ?? userLayers[0].id);
 
   L.geoJSON(features, {
-    pointToLayer: (_feature, latlng) => L.marker(latlng),
+    pointToLayer,
     onEachFeature: (feature, layer) => addFeature(layer, feature.properties || {}, feature.properties?.layerId),
   });
 
@@ -1702,7 +1775,7 @@ async function importGeoJSON(file) {
 
     const layers = supported.map((feature) => {
       const layer = L.geoJSON(feature, {
-        pointToLayer: (_feature, latlng) => L.marker(latlng),
+        pointToLayer,
       }).getLayers()[0];
       return { layer, properties: { ...feature.properties, id: createId() } };
     });
@@ -1741,6 +1814,8 @@ function exportGeoJSON() {
 
 function setInteractionMode(mode) {
   map.pm.disableDraw();
+  placingText = false;
+  map.getContainer().classList.remove("is-placing-text");
   if (interactionMode === "edit") map.pm.disableGlobalEditMode();
   if (interactionMode === "move") map.pm.disableGlobalDragMode();
   interactionMode = mode;
@@ -1769,6 +1844,12 @@ document.querySelectorAll("[data-mode]").forEach((button) => {
     button.classList.add("is-active");
     button.setAttribute("aria-pressed", "true");
     setLayerVisible(activeLayer().id, true); // drawing into a hidden layer would show nothing
+    if (button.dataset.mode === "Text") {
+      // Our own tool (not Geoman's): the next click on the map places a text there.
+      placingText = true;
+      map.getContainer().classList.add("is-placing-text");
+      return;
+    }
     map.pm.enableDraw(button.dataset.mode, {
       continueDrawing: false,
       pathOptions: { // the preview while drawing: the New shapes style
@@ -1790,7 +1871,22 @@ map.on("pm:create", (event) => {
   saveProject();
 });
 
+// Text tool: a new text where the map was clicked, selected, its text ready to type over.
+function placeText(latlng) {
+  const record = addFeature(textMarker(latlng), {}, undefined);
+  placeRecord(record, record.layerId, 0); // on top, like drawn shapes
+  setInteractionMode("select");
+  selectFeature(record.id);
+  saveProject();
+  elements.featureName.focus();
+  elements.featureName.select();
+}
+
 map.on("click", (event) => {
+  if (placingText) {
+    placeText(event.latlng);
+    return;
+  }
   const target = event.originalEvent.target;
   if (!target.closest?.(".leaflet-interactive, .leaflet-marker-icon")) selectFeature(null);
 });
@@ -1811,9 +1907,28 @@ elements.featureName.addEventListener("input", () => {
   const record = records.get(selectedId);
   if (!record) return;
   record.name = elements.featureName.value.trim() || record.kind;
+  if (record.kind === "Text") applyStyle(record); // the text on the map is its name
   updateFeatureProperties(record);
   renderFeatureList();
   saveProject();
+});
+
+// The Text section of the Selected shape card.
+["textColor", "textSize", "textBold", "textHalo"].forEach((key) => {
+  elements[key].addEventListener("input", () => {
+    const record = records.get(selectedId);
+    if (record?.kind !== "Text") return;
+    Object.assign(record, textStyleFrom({
+      "text-color": elements.textColor.value,
+      "text-size": elements.textSize.value,
+      "text-bold": elements.textBold.checked,
+      "text-halo": elements.textHalo.checked,
+    }));
+    applyStyle(record);
+    updateFeatureProperties(record);
+    renderFeatureList();
+    saveProject();
+  });
 });
 
 // Right-click a colour picker: back to its default, applied like picking it (double-click can't be
@@ -1825,6 +1940,7 @@ const COLOR_DEFAULTS = {
   "default-color": () => BUILTIN_STYLE.color,
   "default-fill-color": () => BUILTIN_STYLE.fillColor,
   "label-color": () => LABEL_DEFAULTS.color,
+  "text-color": () => TEXT_DEFAULTS.color,
   "background-color": () => DEFAULT_BACKGROUND,
 };
 

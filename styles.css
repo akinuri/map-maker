@@ -1124,6 +1124,7 @@ button svg .fill {
   font-weight: var(--label-weight, 600);
   text-shadow: var(--label-halo, 0 0 2px #fff, 0 0 2px #fff, 0 0 3px #fff, 0 0 4px #fff);
   text-align: center;
+  line-height: 1.25; /* same as .map-text */
   white-space: pre; /* multi-line names keep their lines */
 }
 
@@ -1331,4 +1332,44 @@ button svg .fill {
   color: var(--muted);
   font-size: 11px;
   text-align: center;
+}
+
+/* --- Text on the map (Text tool): a marker whose icon is the text, centred on its point --- */
+.map-text-anchor {
+  border: 0;
+  background: none;
+}
+
+.map-text {
+  position: absolute;
+  top: 0;
+  left: 0;
+  line-height: 1.25; /* same as .shape-label */
+  text-align: center;
+  white-space: pre;
+  cursor: pointer;
+  transform: translate(-50%, -50%);
+}
+
+.leaflet-marker-icon.is-selected-shape .map-text {
+  border-radius: 3px;
+  outline: 2px dashed var(--accent);
+  outline-offset: 3px;
+}
+
+/* While the Text tool waits for a click on the map. */
+.leaflet-container.is-placing-text,
+.leaflet-container.is-placing-text.leaflet-grab {
+  cursor: text;
+}
+
+/* List icon: a "T" in the text's colour. */
+.tool-icon-text {
+  display: grid;
+  place-items: center;
+  font: 800 14px/1 system-ui, sans-serif;
+}
+
+.tool-icon-text::before {
+  content: "T";
 }
