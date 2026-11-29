@@ -4,7 +4,9 @@ const DEFAULT_COLOR = "#5578e8";
 const DEFAULT_BACKGROUND = "#eceae6"; // --bg in styles.css
 // The starting view (also where Clear map goes back to).
 const DEFAULT_VIEW = { center: [20, 0], zoom: 2 };
-const map = L.map("map", { zoomControl: false, attributionControl: false })
+// Zoom can stop at half levels (+ / −, keyboard, framing; the wheel steps whole levels, below);
+// tiles at a half level are the nearest whole level's, scaled.
+const map = L.map("map", { zoomControl: false, attributionControl: false, zoomSnap: 0.5, zoomDelta: 0.5 })
   .setView(DEFAULT_VIEW.center, DEFAULT_VIEW.zoom);
 // Bottom left, under the tool bar, so the right side is the cards only, full height. Bottom
 // controls stack upwards in the order added: the attribution first, so it's at the very bottom.
@@ -21,9 +23,26 @@ const zoomLevel = document.createElement("span");
 zoomLevel.className = "zoom-level";
 zoomLevel.title = "Zoom level";
 zoomControl.getContainer().querySelector(".leaflet-control-zoom-in").after(zoomLevel);
-const showZoomLevel = () => { zoomLevel.textContent = String(Math.round(map.getZoom())); };
+const showZoomLevel = () => { zoomLevel.textContent = String(Math.round(map.getZoom() * 2) / 2); }; // e.g. 16.5
 map.on("zoomend", showZoomLevel);
 showZoomLevel();
+
+// The wheel: one notch = one whole zoom level, around the pointer (the buttons step half levels).
+// Leaflet's own wheel zoom depends on the screen's pixel density, so it's replaced. Notches that
+// come while a zoom is still animating are ignored (no queue, no overshoot); a touchpad's small
+// deltas add up to notches.
+map.scrollWheelZoom.disable();
+let zoomAnimating = false;
+map.on("zoomstart", () => { zoomAnimating = true; });
+map.on("zoomend", () => { zoomAnimating = false; });
+map.getContainer().addEventListener("wheel", (event) => {
+  event.preventDefault();
+  const steps = window.ColorPicker?.wheelSteps(event) ?? -Math.sign(event.deltaY);
+  if (!steps || zoomAnimating) return;
+  const from = map.getZoom();
+  const to = Math.min(map.getMaxZoom(), Math.max(map.getMinZoom(), from + steps));
+  if (to !== from) map.setZoomAround(map.mouseEventToContainerPoint(event), to);
+}, { passive: false });
 // User layers. Each has a Leaflet feature group that is on the map while visible.
 const userLayers = [];
 const records = new Map();
