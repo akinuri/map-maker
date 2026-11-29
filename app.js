@@ -109,6 +109,8 @@ const elements = {
   defaultFromSelected: document.getElementById("default-from-selected"),
   defaultReset: document.getElementById("default-reset"),
   deleteFeatureButton: document.getElementById("delete-feature-button"),
+  copyStyleButton: document.getElementById("copy-style-button"),
+  pasteStyleButton: document.getElementById("paste-style-button"),
   importButton: document.getElementById("import-button"),
   importFile: document.getElementById("import-file"),
   fileStatus: document.getElementById("file-status"),
@@ -1489,6 +1491,8 @@ function updateProperties() {
   const chosen = selectedRecords();
   const multiple = chosen.length > 1;
   elements.defaultFromSelected.disabled = !record; // Settings: New shapes, Copy selected
+  elements.copyStyleButton.disabled = chosen.length !== 1; // copy from one shape
+  elements.pasteStyleButton.disabled = !copiedStyle || chosen.length === 0;
   elements.properties.hidden = !record;
   if (!record) return;
   // Several shapes: their shared settings; the name and measurements are per shape.
@@ -2202,6 +2206,60 @@ Object.entries(STYLE_CONTROLS).forEach(([key, change]) => {
   elements[key].addEventListener("input", () => applyToSelection(change));
 });
 
+// --- Copy / paste style (one shape to any number of shapes) ---
+// The copied style lasts for the page session. Pasting gives each shape what its kind can take:
+// an area from an area: stroke and fill (with on / off); a line or area from a line or area: the
+// stroke; a text from a text: colour, size, bold, outline; anything else: the colour.
+let copiedStyle = null;
+
+function copyStyle() {
+  const record = records.get(selectedId);
+  if (!record || selectedIds.size !== 1) return; // one shape to copy from
+  copiedStyle = {
+    kind: record.kind,
+    color: record.color,
+    fillColor: record.fillColor,
+    strokeWidth: record.strokeWidth,
+    strokeOpacity: record.strokeOpacity,
+    fillOpacity: record.fillOpacity,
+    stroke: record.stroke,
+    fill: record.fill,
+    textSize: record.textSize,
+    bold: record.bold,
+    halo: record.halo,
+  };
+  showStatus(elements.fileStatus, `Style copied from "${record.name.split("\n")[0]}". Select shapes and paste it.`);
+  updateProperties(); // enables Paste
+}
+
+function pasteStyleOnto(record, style) {
+  const fromPath = style.kind === "Line" || style.kind === "Area";
+  record.color = style.color; // every kind takes the colour
+  if (record.kind === "Text" && style.kind === "Text") {
+    record.textSize = style.textSize;
+    record.bold = style.bold;
+    record.halo = style.halo;
+  }
+  if (isPath(record) && fromPath) {
+    record.strokeWidth = style.strokeWidth;
+    record.strokeOpacity = style.strokeOpacity;
+  }
+  if (isArea(record) && style.kind === "Line") record.stroke = true; // a line's stroke is always on
+  if (isArea(record) && style.kind === "Area") {
+    record.stroke = style.stroke;
+    record.fill = style.fill;
+    record.fillColor = style.fillColor;
+    record.fillOpacity = style.fillOpacity;
+  }
+}
+
+function pasteStyle() {
+  if (copiedStyle) applyToSelection((record) => { pasteStyleOnto(record, copiedStyle); });
+}
+
+elements.copyStyleButton.addEventListener("click", copyStyle);
+elements.pasteStyleButton.addEventListener("click", pasteStyle);
+
 elements.deleteFeatureButton.addEventListener("click", () => {
   removeFeatures([...selectedIds]);
 });
@@ -2319,6 +2377,13 @@ document.addEventListener("keydown", (event) => {
     event.preventDefault();
     if (key === "y" || event.shiftKey) redo();
     else undo();
+    return;
+  }
+
+  if ((event.ctrlKey || event.metaKey) && event.altKey && (key === "c" || key === "v")) {
+    event.preventDefault();
+    if (key === "c") copyStyle();
+    else pasteStyle();
     return;
   }
 

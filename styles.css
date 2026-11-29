@@ -1395,3 +1395,13 @@ button svg .fill {
   padding-top: 8px;
   border-top: 1px solid var(--card-divider);
 }
+
+/* Buttons in a card header (Selected shape: copy / paste style, delete). */
+.card-actions {
+  display: flex;
+  gap: 2px;
+}
+
+.card-action:disabled {
+  opacity: 0.35;
+}

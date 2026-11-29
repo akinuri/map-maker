@@ -117,9 +117,17 @@
       <section id="properties" class="card" hidden>
         <div class="card-header">
           <span id="selection-title">Selected shape</span>
-          <button id="delete-feature-button" type="button" class="card-action danger" aria-label="Delete shape" title="Delete shape (Del)">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4.5h6V7M6 7l1 13h10l1-13M10 11v5M14 11v5" /></svg>
-          </button>
+          <span class="card-actions">
+            <button id="copy-style-button" type="button" class="card-action" aria-label="Copy style" title="Copy style (Ctrl+Alt+C)">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18.4 2.6a2.1 2.1 0 0 1 3 3L14 13l-3-3z" /><path d="M11 10 8.5 12.5a2.5 2.5 0 0 0 0 3.5l-.2.2c-.9.9-2.3 1.2-3.8.8.4 1.7 1.8 3 3.6 3a3.9 3.9 0 0 0 3.9-3.9l.2-.2a2.5 2.5 0 0 0 3.5 0L14 13" /></svg>
+            </button>
+            <button id="paste-style-button" type="button" class="card-action" aria-label="Paste style" title="Paste style onto the selected shapes (Ctrl+Alt+V)" disabled>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4.5H7A1.5 1.5 0 0 0 5.5 6v13.5A1.5 1.5 0 0 0 7 21h10a1.5 1.5 0 0 0 1.5-1.5V6A1.5 1.5 0 0 0 17 4.5h-2" /><rect x="9" y="3" width="6" height="3" rx="1" /><path d="M12 10v6m-2.5-2.5L12 16l2.5-2.5" /></svg>
+            </button>
+            <button id="delete-feature-button" type="button" class="card-action danger" aria-label="Delete shape" title="Delete shape (Del)">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4.5h6V7M6 7l1 13h10l1-13M10 11v5M14 11v5" /></svg>
+            </button>
+          </span>
         </div>
         <div class="card-body">
           <label id="feature-name-row" class="multiline"><span id="feature-name-label">Name</span><textarea id="feature-name" rows="1" maxlength="200"></textarea></label>
@@ -277,7 +285,7 @@
       <div class="help-body">
         <section>
           <h3>Using the map</h3>
-          <p>Draw with Point, Line or Area on the left, or place a Text and type it. Select a shape to rename or restyle it; use Move to drag shapes and Edit points to reshape them. Ctrl+click (or Shift+click) on the map or in the list selects several shapes; the card then edits what they share, each setting only where you change it. Scroll over a slider to adjust it (Shift: ×10); double-click a slider or right-click a colour to reset it.</p>
+          <p>Draw with Point, Line or Area on the left, or place a Text and type it. Select a shape to rename or restyle it; use Move to drag shapes and Edit points to reshape them. Ctrl+click (or Shift+click) on the map or in the list selects several shapes; the card then edits what they share, each setting only where you change it. Copy a shape's style (brush button, Ctrl+Alt+C) and paste it onto any number of selected shapes (Ctrl+Alt+V). Scroll over a slider to adjust it (Shift: ×10); double-click a slider or right-click a colour to reset it.</p>
           <p>New shapes go into the highlighted layer; click a layer to pick it, double-click its name to rename it. Move a shape to another layer by dragging it there or with Layer in the Selected shape card. Hidden layers stay hidden on the map but keep their shapes.</p>
           <p>Changes are saved in this browser. GeoJSON export backs up shapes, not the background or map view; each shape's layer is saved as its <code>mapLayer</code> property. Import adds shapes to the current map, into the layer named by <code>mapLayer</code> (created if missing), else into the highlighted layer. Point, LineString, and Polygon geometries (including their Multi- forms, except MultiPoint) are supported; other features are skipped.</p>
         </section>
