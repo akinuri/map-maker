@@ -62,11 +62,11 @@
     <header class="toolbar">
       <div class="bar">
         <div class="group">
-          <button id="import-button" type="button" class="icon" aria-label="Import GeoJSON" title="Import GeoJSON: adds its shapes to the map">
+          <button id="import-button" type="button" class="icon" aria-label="Import" title="Import: an exported map opens with its layers and settings; other GeoJSON adds its shapes">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7.5A1.5 1.5 0 0 1 4.5 6H9l2 2h8.5A1.5 1.5 0 0 1 21 9.5v8a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5z" /></svg>
           </button>
           <input id="import-file" type="file" accept=".geojson,.json,application/geo+json,application/json" hidden />
-          <button id="export-button" type="button" class="icon" aria-label="Export GeoJSON" title="Export GeoJSON">
+          <button id="export-button" type="button" class="icon" aria-label="Export map" title="Export map: shapes, layers, settings and view, in one GeoJSON file">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v10m-4-4 4 4 4-4" /><path d="M4 16v2.5A1.5 1.5 0 0 0 5.5 20h13a1.5 1.5 0 0 0 1.5-1.5V16" /></svg>
           </button>
           <button id="screenshot-button" type="button" class="icon" aria-label="Download screenshot" title="Download screenshot: the map as shown, as a PNG">
@@ -292,7 +292,8 @@
           <h3>Using the map</h3>
           <p>Draw with Point, Line or Area on the left, or place a Text and type it. Select a shape to rename or restyle it; use Move to drag shapes and Edit points to reshape them. Ctrl+click (or Shift+click) on the map or in the list selects several shapes; the card then edits what they share, each setting only where you change it. Copy a shape's style (brush button, Ctrl+Alt+C) and paste it onto any number of selected shapes (Ctrl+Alt+V). Scroll over a slider to adjust it (Shift: ×10); double-click a slider or right-click a colour to reset it.</p>
           <p>New shapes go into the highlighted layer; click a layer to pick it, double-click its name to rename it. Move a shape to another layer by dragging it there or with Layer in the Selected shape card. Hidden layers stay hidden on the map but keep their shapes.</p>
-          <p>Changes are saved in this browser. GeoJSON export backs up shapes, not the background or map view; each shape's layer is saved as its <code>mapLayer</code> property. Import adds shapes to the current map, into the layer named by <code>mapLayer</code> (created if missing), else into the highlighted layer. Point, LineString, and Polygon geometries (including their Multi- forms, except MultiPoint) are supported; other features are skipped.</p>
+          <p>Changes are saved in this browser. Export saves the whole map in one file: shapes, layers, settings and the view. Importing that file opens the map again (replacing the current one, after asking). It is GeoJSON, so other tools can read its shapes.</p>
+          <p>Importing other GeoJSON adds its shapes to the current map, into the layer named by their <code>mapLayer</code> property (created if missing), else into the highlighted layer. Point, LineString, and Polygon geometries (including their Multi- forms, except MultiPoint) are supported; other features are skipped.</p>
         </section>
         <section>
           <h3>Credits</h3>

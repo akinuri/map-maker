@@ -17,11 +17,11 @@ A simple map drawing tool that runs in the browser. Draw points, lines and areas
 - **Focus** (F) zooms to the selected shape, or to all shapes.
 - **Undo / redo** (Ctrl+Z, Ctrl+Shift+Z) for shape and layer edits.
 - **Screenshot**: download the map as shown as a PNG (camera button).
-- **Import and export GeoJSON.** Styles use the common [simplestyle](https://github.com/mapbox/simplestyle-spec) properties, and each shape's layer is saved as `mapLayer`.
+- **Export and import the whole map** in one file: shapes, layers, settings and the view. The file is GeoJSON, so other tools can read its shapes (styles use the common [simplestyle](https://github.com/mapbox/simplestyle-spec) properties, and each shape's layer is saved as `mapLayer`). Importing other GeoJSON adds its shapes to your map.
 
 ## Your data
 
-Your map is saved automatically in this browser's local storage. It isn't uploaded anywhere, and it won't follow you to another browser or device. To keep a copy or move it, use **Export GeoJSON**, then **Import** it elsewhere. The export holds the shapes and their layers, but not the background settings.
+Your map is saved automatically in this browser's local storage. It isn't uploaded anywhere, and it won't follow you to another browser or device. To keep a copy or move it, use **Export**, then **Import** the file elsewhere: the map opens exactly as it was.
 
 ## Running it locally
 

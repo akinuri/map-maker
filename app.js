@@ -821,38 +821,49 @@ function getGeoJSON(forStorage = false) {
 
 // Saves the map. `isEdit` false is for view changes (pan, zoom, Map / Background), which aren't
 // undo steps.
+// Everything about the map: what's saved in the browser, and what an exported map file holds
+// (loadProject reads it back).
+function projectState() {
+  const center = map.getCenter();
+  return {
+    version: 2,
+    basemap: activeBasemap,
+    basemapVisible,
+    basemapOpacity,
+    backgroundColor,
+    showLabels,
+    labelStyle,
+    defaultStyle,
+    center: [center.lat, center.lng],
+    zoom: map.getZoom(),
+    layers: userLayers.map(({ id, name, visible, collapsed }) => ({ id, name, visible, collapsed })),
+    root: rootOrder,
+    activeLayer: activeLayerId,
+    features: getGeoJSON(true),
+  };
+}
+
+// A save waits 250 ms (to batch a burst of changes); leaving or reloading the page saves at once,
+// or the last change would be lost.
+let pendingSave = null;
+window.addEventListener("pagehide", () => pendingSave?.());
+
 function saveProject(isEdit = true) {
   restoreFailed = false; // an edit: the user has moved on from the unreadable map (it's backed up)
   if (isEdit) scheduleHistory();
   window.clearTimeout(saveTimer);
-  saveTimer = window.setTimeout(() => {
+  pendingSave = () => {
+    window.clearTimeout(saveTimer);
+    pendingSave = null;
     try {
-      const center = map.getCenter();
-      localStorage.setItem(
-        STORAGE_KEY,
-        JSON.stringify({
-          version: 2,
-          basemap: activeBasemap,
-          basemapVisible,
-          basemapOpacity,
-          backgroundColor,
-          showLabels,
-          labelStyle,
-          defaultStyle,
-          center: [center.lat, center.lng],
-          zoom: map.getZoom(),
-          layers: userLayers.map(({ id, name, visible, collapsed }) => ({ id, name, visible, collapsed })),
-          root: rootOrder,
-          activeLayer: activeLayerId,
-          features: getGeoJSON(true),
-        }),
-      );
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(projectState()));
       setStatus("");
     } catch (error) {
       console.error("Could not save the map locally.", error);
       setStatus("Could not save locally. Export your shapes to avoid losing changes.");
     }
-  }, 250);
+  };
+  saveTimer = window.setTimeout(pendingSave, 250);
 }
 
 // --- Undo / redo ---
@@ -1853,6 +1864,11 @@ async function importGeoJSON(file) {
   showStatus(elements.fileStatus, "");
   try {
     const data = JSON.parse(await file.text());
+    if (data?.type === "FeatureCollection" && data.mapmaker?.format === MAP_FILE_FORMAT) {
+      openMapFile(data); // an exported map: opens it, with its layers and settings
+      return;
+    }
+    // Plain GeoJSON: its shapes are added to the current map.
     const features = data?.type === "FeatureCollection" ? data.features :
       data?.type === "Feature" ? [data] : null;
     if (!Array.isArray(features)) {
@@ -1891,16 +1907,45 @@ async function importGeoJSON(file) {
   }
 }
 
+// Export: the whole map in one file. Still a GeoJSON FeatureCollection, so other tools can read the
+// shapes (with simplestyle and mapLayer), plus a `mapmaker` member with everything else
+// (projectState without the features): layers, order, settings, view. Importing it opens the map.
+const MAP_FILE_FORMAT = "mapmaker";
+
 function exportGeoJSON() {
-  const data = new Blob([JSON.stringify(getGeoJSON(), null, 2)], {
-    type: "application/geo+json",
-  });
+  const { features, ...settings } = projectState();
+  const file = {
+    type: "FeatureCollection",
+    mapmaker: { format: MAP_FILE_FORMAT, exported: new Date().toISOString(), ...settings },
+    features: features.features,
+  };
+  const data = new Blob([JSON.stringify(file, null, 2)], { type: "application/geo+json" });
   const url = URL.createObjectURL(data);
   const link = document.createElement("a");
   link.href = url;
-  link.download = "mapmaker.geojson";
+  link.download = screenshotFileName().replace(/\.png$/, ".geojson"); // map-YYYY-MM-DD-HHMM.geojson
   link.click();
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+// Opens an exported map file as the map (after asking, if the current map has shapes). The undo
+// history starts over from it, as after loading the page.
+function openMapFile(data) {
+  if (data.mapmaker.version !== 2 || !Array.isArray(data.mapmaker.layers)) {
+    throw new Error("this map file is damaged, or from a newer version of the app.");
+  }
+  const features = Array.isArray(data.features) ? data.features : [];
+  const valid = features.filter(validFeature);
+  const skipped = features.length - valid.length;
+  if (records.size > 0 && !window.confirm("Open this map? It replaces the current map: its layers, shapes and settings.")) {
+    return;
+  }
+  loadProject({ ...data.mapmaker, features: { type: "FeatureCollection", features: valid } });
+  restoreFailed = false;
+  saveProject(false);
+  resetHistory();
+  showStatus(elements.fileStatus, `Opened the map: ${valid.length} shape${valid.length === 1 ? "" : "s"}.` +
+    (skipped ? ` Skipped ${skipped} invalid feature${skipped === 1 ? "" : "s"}.` : ""));
 }
 
 function setInteractionMode(mode) {
