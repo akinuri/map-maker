@@ -2089,6 +2089,31 @@ document.addEventListener("keydown", (event) => {
 elements.undoButton.addEventListener("click", undo);
 elements.redoButton.addEventListener("click", redo);
 
+// Like the interior-design app: middle-click or Ctrl/Cmd+click a card header to open or close
+// every right card, following the clicked one. (Not via a button in the header, e.g. New layer.)
+const foldingCards = [...document.querySelectorAll(".panel details.card")];
+foldingCards.forEach((card) => {
+  const summary = card.querySelector("summary");
+  const toggleAll = () => {
+    const open = !card.open;
+    foldingCards.forEach((other) => { other.open = open; });
+  };
+  const onHeader = (event) => !event.target.closest("button");
+  summary.addEventListener("click", (event) => {
+    if (!(event.ctrlKey || event.metaKey) || !onHeader(event)) return;
+    event.preventDefault();
+    toggleAll();
+  });
+  summary.addEventListener("mousedown", (event) => {
+    if (event.button === 1) event.preventDefault(); // no autoscroll
+  });
+  summary.addEventListener("auxclick", (event) => {
+    if (event.button !== 1 || !onHeader(event)) return;
+    event.preventDefault();
+    toggleAll();
+  });
+});
+
 resetLayers();
 setActiveLayer(userLayers[0].id);
 renderFeatureList();

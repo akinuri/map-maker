@@ -1,6 +1,7 @@
 /* Look follows the interior-design app: the map fills the window, tools and settings float
    on it as frosted-glass bars and cards. */
 :root {
+  interpolate-size: allow-keywords; /* lets card bodies animate to height: auto */
   --card-w: 248px;
   --card-bg: rgba(254, 253, 252, 0.8);
   --card-header: rgba(43, 45, 49, 0.06);
@@ -287,6 +288,17 @@ button svg .fill {
 
 .panel .card[open] > summary::after {
   transform: rotate(45deg);
+}
+
+/* Smooth open / close, as in the interior-design app (Chromium 131+; instant elsewhere). */
+.panel .card::details-content {
+  block-size: 0;
+  overflow: clip;
+  transition: block-size 0.2s ease, content-visibility 0.2s allow-discrete;
+}
+
+.panel .card[open]::details-content {
+  block-size: auto;
 }
 
 /* A header button (e.g. New layer) sits at the right, before the chevron. */
