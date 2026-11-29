@@ -63,6 +63,9 @@ let lastPlaceSearchAt = 0;
 basemaps.streets.addTo(map);
 
 map.pm.setLang("en");
+// Snapping to nearby corners / edges (drawing, editing, moving): within 8px, not Geoman's 20px, so it
+// only kicks in when meant. (setGlobalOptions merges, so later calls keep it.)
+map.pm.setGlobalOptions({ snapDistance: 8 });
 
 const elements = {
   saveStatus: document.getElementById("save-status"),
