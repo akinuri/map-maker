@@ -360,7 +360,8 @@ button svg .fill {
   gap: 8px;
 }
 
-.panel input[type="text"] {
+.panel input[type="text"],
+.panel textarea {
   width: 150px;
   padding: 4px 7px;
   border: 1px solid var(--border);
@@ -368,6 +369,23 @@ button svg .fill {
   background: #fff;
   color: inherit;
   font: inherit;
+}
+
+/* The shape name: several lines, growing with its content (fitNameField in app.js). */
+.panel textarea {
+  min-height: 30px;
+  max-height: 120px;
+  overflow-y: auto;
+  line-height: 1.35;
+  resize: none;
+}
+
+.panel label.multiline {
+  align-items: flex-start;
+}
+
+.panel label.multiline > span:first-child {
+  padding-top: 5px;
 }
 
 .panel [hidden] {
@@ -1105,7 +1123,8 @@ button svg .fill {
   font-size: var(--label-size, 12px);
   font-weight: var(--label-weight, 600);
   text-shadow: var(--label-halo, 0 0 2px #fff, 0 0 2px #fff, 0 0 3px #fff, 0 0 4px #fff);
-  white-space: nowrap;
+  text-align: center;
+  white-space: pre; /* multi-line names keep their lines */
 }
 
 .leaflet-tooltip.shape-label::before {

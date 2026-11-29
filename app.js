@@ -1401,7 +1401,10 @@ function updateProperties() {
   elements.defaultFromSelected.disabled = !record; // Settings: New shapes, Copy selected
   elements.properties.hidden = !record;
   if (!record) return;
-  if (document.activeElement !== elements.featureName) elements.featureName.value = record.name;
+  if (document.activeElement !== elements.featureName) {
+    elements.featureName.value = record.name;
+    fitNameField();
+  }
   updateStyleInputs(record);
   elements.featureLabel.checked = record.label;
   updateMeasurements(record);
@@ -1498,7 +1501,7 @@ function addFeature(layer, properties = {}, layerId = undefined, styleBase = BUI
   const kind = featureType(layer);
   const style = styleFromProperties(properties, kind, styleBase);
   const name = typeof properties.name === "string" && properties.name.trim()
-    ? properties.name.trim().slice(0, 80)
+    ? properties.name.trim().slice(0, 200)
     : `${kind} ${++featureNumber}`;
   const userLayer = layerId === null ? null : findLayer(layerId) ?? activeLayer();
 
@@ -1795,7 +1798,16 @@ map.on("click", (event) => {
 map.on("moveend", saveView);
 map.on("zoomend", saveView);
 
+// The name field grows with its lines (up to its CSS max-height, then it scrolls).
+function fitNameField() {
+  const field = elements.featureName;
+  field.style.height = "auto";
+  field.style.height = `${field.scrollHeight + 2}px`; // + the borders
+}
+
+// Names can have several lines (Enter); they show as lines in labels, run together in the list.
 elements.featureName.addEventListener("input", () => {
+  fitNameField();
   const record = records.get(selectedId);
   if (!record) return;
   record.name = elements.featureName.value.trim() || record.kind;
