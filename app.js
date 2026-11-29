@@ -53,6 +53,7 @@ map.pm.setLang("en");
 const elements = {
   saveStatus: document.getElementById("save-status"),
   featureList: document.getElementById("feature-list"),
+  baseLayers: document.getElementById("base-layers"),
   addLayerButton: document.getElementById("add-layer-button"),
   properties: document.getElementById("properties"),
   featureName: document.getElementById("feature-name"),
@@ -1455,7 +1456,9 @@ function renderRootItem(entry) {
 }
 
 function renderFeatureList() {
-  elements.featureList.querySelectorAll("*").forEach((el) => el._tippy?.destroy());
+  [elements.featureList, elements.baseLayers].forEach((list) => {
+    list.querySelectorAll("*").forEach((el) => el._tippy?.destroy());
+  });
   elements.featureList.replaceChildren(...rootOrder.flatMap(renderRootItem), renderRootDropZone());
 
   if (records.size === 0) {
@@ -1465,12 +1468,14 @@ function renderFeatureList() {
       "<p>Your map is empty</p><span>Pick Point, Line or Area on the left. Shapes go into the highlighted layer.</span>";
     elements.featureList.append(emptyState);
   }
-  elements.featureList.append(...renderBaseLayers()); // last: they're drawn below everything
+  // Map and Background: last (drawn below everything), outside the scrolling list so they always show.
+  elements.baseLayers.replaceChildren(...renderBaseLayers());
 
   applyDrawOrder(); // the map follows the list
   applyLabels();
   refreshSelectionOutline(); // after the restacking, so it's on top
   initTooltips(elements.featureList);
+  initTooltips(elements.baseLayers);
   const input =elements.featureList.querySelector(".layer-name-input");
   if (input) {
     input.focus();
@@ -2163,7 +2168,7 @@ elements.defaultReset.addEventListener("click", () => setDefaultStyle(BUILTIN_ST
 
 elements.backgroundColor.addEventListener("input", () => {
   setBackgroundColor(elements.backgroundColor.value);
-  elements.featureList.querySelectorAll(".layer-swatch").forEach((paint) => { paint.style.fill = backgroundColor; });
+  elements.baseLayers.querySelectorAll(".layer-swatch").forEach((paint) => { paint.style.fill = backgroundColor; });
   saveView();
 });
 

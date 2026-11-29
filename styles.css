@@ -539,11 +539,17 @@ button svg .fill {
 }
 
 /* --- Layers and their shapes --- */
+/* The Layers card's body scrolls past half the window's height (the header stays). */
 .feature-list {
   display: flex;
+  max-height: 50vh;
   flex-direction: column;
   gap: 4px;
   padding: 5px;
+  overflow-y: auto;
+  overscroll-behavior: contain; /* scrolling the list doesn't zoom or move the map */
+  scrollbar-color: rgba(43, 45, 49, 0.3) transparent;
+  scrollbar-width: thin;
 }
 
 .layer {
@@ -690,19 +696,17 @@ button svg .fill {
   transform: rotate(-45deg);
 }
 
-/* The background map row: last, set off by a divider; not selectable or a drop target. */
-.base-layer {
-  margin-top: 2px;
-  padding-top: 4px;
+/* Map and Background rows: under the scrolling list, always shown, set off by a divider. */
+.base-layers {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 4px 5px 5px;
   border-top: 1px solid var(--card-divider);
-  border-radius: 0;
 }
 
-/* Only one divider above the fixed rows. */
-.base-layer + .base-layer {
-  margin-top: 0;
-  padding-top: 0;
-  border-top: 0;
+.base-layers:empty {
+  display: none;
 }
 
 
