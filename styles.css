@@ -1452,3 +1452,18 @@ button svg .fill {
   stroke-linecap: round;
   stroke-width: 2;
 }
+
+/* The zoom level, between the zoom buttons. */
+.zoom-level {
+  display: block;
+  width: 26px;
+  padding: 1px 0;
+  color: var(--muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 650;
+  line-height: 1.2;
+  text-align: center;
+  cursor: default;
+  user-select: none;
+}

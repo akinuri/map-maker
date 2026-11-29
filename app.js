@@ -10,12 +10,20 @@ const map = L.map("map", { zoomControl: false, attributionControl: false })
 // controls stack upwards in the order added: the attribution first, so it's at the very bottom.
 // (Leaflet's tile layers add their credits to map.attributionControl.)
 map.attributionControl = L.control.attribution({ position: "bottomleft" }).addTo(map);
-L.control.zoom({
+const zoomControl = L.control.zoom({
   position: "bottomleft",
   // Drawn like the app's other icons, not Leaflet's font characters.
   zoomInText: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>',
   zoomOutText: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14" /></svg>',
 }).addTo(map);
+// The zoom level, between + and −.
+const zoomLevel = document.createElement("span");
+zoomLevel.className = "zoom-level";
+zoomLevel.title = "Zoom level";
+zoomControl.getContainer().querySelector(".leaflet-control-zoom-in").after(zoomLevel);
+const showZoomLevel = () => { zoomLevel.textContent = String(Math.round(map.getZoom())); };
+map.on("zoomend", showZoomLevel);
+showZoomLevel();
 // User layers. Each has a Leaflet feature group that is on the map while visible.
 const userLayers = [];
 const records = new Map();
