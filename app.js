@@ -2,7 +2,9 @@ const STORAGE_KEY = "mapmaker.project.v1";
 const BACKUP_KEY = `${STORAGE_KEY}.unreadable-backup`;
 const DEFAULT_COLOR = "#5578e8";
 const DEFAULT_BACKGROUND = "#eceae6"; // --bg in styles.css
-const map = L.map("map", { zoomControl: false }).setView([20, 0], 2);
+// The starting view (also where Clear map goes back to).
+const DEFAULT_VIEW = { center: [20, 0], zoom: 2 };
+const map = L.map("map", { zoomControl: false }).setView(DEFAULT_VIEW.center, DEFAULT_VIEW.zoom);
 L.control.zoom({ position: "bottomright" }).addTo(map); // top left is taken by the tool bar
 // User layers. Each has a Leaflet feature group that is on the map while visible.
 const userLayers = [];
@@ -119,6 +121,7 @@ const elements = {
   fileStatus: document.getElementById("file-status"),
   exportButton: document.getElementById("export-button"),
   screenshotButton: document.getElementById("screenshot-button"),
+  clearButton: document.getElementById("clear-button"),
   streetsButton: document.getElementById("streets-button"),
   satelliteButton: document.getElementById("satellite-button"),
   locationSearch: document.getElementById("location-search"),
@@ -886,10 +889,12 @@ function modelSnapshot() {
 }
 
 // The history starts over from the current state (after loading the map).
+// An entry is { snapshot } (shapes and layers); a Clear map step also has
+// settings: { before, after }, applied when undoing / redoing across it.
 function resetHistory() {
   window.clearTimeout(historyTimer);
   historyPending = false;
-  history = [modelSnapshot()];
+  history = [{ snapshot: modelSnapshot() }];
   historyIndex = 0;
   updateHistoryButtons();
 }
@@ -905,9 +910,13 @@ function captureHistory() {
   window.clearTimeout(historyTimer);
   historyPending = false;
   const snapshot = modelSnapshot();
-  if (snapshot === history[historyIndex]) return;
+  if (snapshot === history[historyIndex].snapshot) return;
+  pushHistory({ snapshot });
+}
+
+function pushHistory(entry) {
   history = history.slice(0, historyIndex + 1);
-  history.push(snapshot);
+  history.push(entry);
   if (history.length > HISTORY_LIMIT) history.shift();
   historyIndex = history.length - 1;
   updateHistoryButtons();
@@ -920,8 +929,13 @@ function stepHistory(direction) {
   const target = historyIndex + direction;
   if (target < 0 || target >= history.length) return;
   if (interactionMode === null) setInteractionMode("select"); // stop drawing
+  // Undoing a Clear map brings its settings back; redoing it resets them again.
+  const step = direction < 0 ? history[historyIndex] : history[target];
+  const side = direction < 0 ? "before" : "after";
   historyIndex = target;
-  restoreSnapshot(history[historyIndex]);
+  restoreSnapshot(history[historyIndex].snapshot);
+  if (step.settings) applySettings(step.settings[side]);
+  if (step.view) map.setView(step.view[side].center, step.view[side].zoom, { animate: false });
   updateHistoryButtons();
 }
 
@@ -1757,6 +1771,35 @@ function loadShapes(layers, features, root, activeId) {
   }
 }
 
+// --- Settings (Map, Background, Names on map, New shapes): not shapes, not the view ---
+function settingsState() {
+  return {
+    basemap: activeBasemap,
+    basemapVisible,
+    basemapOpacity,
+    backgroundColor,
+    showLabels,
+    labelStyle: { ...labelStyle },
+    defaultStyle: { ...defaultStyle },
+  };
+}
+
+// Applies saved settings (anything missing: its default). Saved with the view, not an undo step.
+function applySettings(settings) {
+  setBasemap(settings.basemap === "satellite" ? "satellite" : "streets");
+  setBasemapVisible(settings.basemapVisible !== false);
+  setBasemapOpacity(Number.isFinite(settings.basemapOpacity) ? settings.basemapOpacity : 1);
+  setBackgroundColor(settings.backgroundColor);
+  showLabels = settings.showLabels === true;
+  labelStyle = readLabelStyle(settings.labelStyle);
+  defaultStyle = readDefaultStyle(settings.defaultStyle);
+  syncDefaultInputs();
+  applyLabelStyle();
+  applyLabels();
+  renderFeatureList(); // the Map / Background rows
+  saveView();
+}
+
 // Version 1 had no layers; its shapes go into one layer.
 function loadProject(project) {
   if (!project || (project.version !== 1 && project.version !== 2) ||
@@ -1768,16 +1811,7 @@ function loadProject(project) {
   selectedId = null;
   selectedIds = new Set();
   loadShapes(project.layers, project.features, project.root, project.activeLayer);
-
-  setBasemap(project.basemap === "satellite" ? "satellite" : "streets");
-  setBasemapVisible(project.basemapVisible !== false);
-  setBasemapOpacity(Number.isFinite(project.basemapOpacity) ? project.basemapOpacity : 1);
-  setBackgroundColor(project.backgroundColor);
-  showLabels = project.showLabels === true;
-  labelStyle = readLabelStyle(project.labelStyle);
-  defaultStyle = readDefaultStyle(project.defaultStyle);
-  syncDefaultInputs();
-  applyLabelStyle();
+  applySettings(project);
 
   if (
     Array.isArray(project.center) &&
@@ -2454,6 +2488,48 @@ async function downloadScreenshot() {
 }
 
 elements.screenshotButton.addEventListener("click", downloadScreenshot);
+
+// Clear map (like the 3D app's Clear scene), a clean slate: all shapes and layers go (one empty
+// layer stays), the settings go back to their defaults and the view to the starting one. One undo
+// step that also brings the settings and view back, so no confirm.
+const DEFAULT_SETTINGS = {
+  basemap: "streets",
+  basemapVisible: true,
+  basemapOpacity: 1,
+  backgroundColor: DEFAULT_BACKGROUND,
+  showLabels: false,
+  labelStyle: { ...LABEL_DEFAULTS },
+  defaultStyle: { ...BUILTIN_STYLE },
+};
+
+function clearMap() {
+  if (interactionMode === null) setInteractionMode("select"); // stop drawing / placing text
+  const before = settingsState();
+  const center = map.getCenter();
+  const viewBefore = { center: [center.lat, center.lng], zoom: map.getZoom() };
+  const settingsChanged = JSON.stringify(before) !== JSON.stringify(DEFAULT_SETTINGS); // same key order
+  const viewChanged = viewBefore.zoom !== DEFAULT_VIEW.zoom ||
+    map.latLngToContainerPoint(DEFAULT_VIEW.center).distanceTo(map.latLngToContainerPoint(center)) > 1;
+  if (records.size === 0 && userLayers.length === 1 && !settingsChanged && !viewChanged) return; // already a clean slate
+  if (historyPending) captureHistory(); // an edit waiting to be recorded stays its own step
+  selectedId = null;
+  selectedIds = new Set();
+  renamingLayerId = null;
+  baseSelection = null;
+  records.clear();
+  resetLayers();
+  setActiveLayer(userLayers[0].id);
+  applySettings(DEFAULT_SETTINGS); // renders and saves
+  map.setView(DEFAULT_VIEW.center, DEFAULT_VIEW.zoom, { animate: false });
+  pushHistory({
+    snapshot: modelSnapshot(),
+    settings: { before, after: DEFAULT_SETTINGS },
+    view: { before: viewBefore, after: DEFAULT_VIEW },
+  });
+  showStatus(elements.fileStatus, "Map cleared. Undo (Ctrl+Z) brings it back.");
+}
+
+elements.clearButton.addEventListener("click", clearMap);
 
 document.addEventListener("keydown", (event) => {
   if (elements.aboutDialog.open) return;
