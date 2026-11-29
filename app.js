@@ -4,8 +4,13 @@ const DEFAULT_COLOR = "#5578e8";
 const DEFAULT_BACKGROUND = "#eceae6"; // --bg in styles.css
 // The starting view (also where Clear map goes back to).
 const DEFAULT_VIEW = { center: [20, 0], zoom: 2 };
-const map = L.map("map", { zoomControl: false }).setView(DEFAULT_VIEW.center, DEFAULT_VIEW.zoom);
-L.control.zoom({ position: "bottomleft" }).addTo(map); // under the tool bar; the right side is the cards
+const map = L.map("map", { zoomControl: false, attributionControl: false })
+  .setView(DEFAULT_VIEW.center, DEFAULT_VIEW.zoom);
+// Bottom left, under the tool bar, so the right side is the cards only, full height. Bottom
+// controls stack upwards in the order added: the attribution first, so it's at the very bottom.
+// (Leaflet's tile layers add their credits to map.attributionControl.)
+map.attributionControl = L.control.attribution({ position: "bottomleft" }).addTo(map);
+L.control.zoom({ position: "bottomleft" }).addTo(map);
 // User layers. Each has a Leaflet feature group that is on the map while visible.
 const userLayers = [];
 const records = new Map();

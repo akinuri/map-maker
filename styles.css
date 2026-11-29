@@ -206,7 +206,7 @@ button svg .fill {
   right: 0;
   display: flex;
   width: calc(var(--card-w) + 24px);
-  max-height: calc(100% - 40px); /* clear of the attribution line below */
+  max-height: 100%; /* full height: the attribution and zoom buttons are bottom left */
   padding: 12px 12px 16px;
   flex-direction: column;
   gap: 10px;
@@ -942,7 +942,7 @@ button svg .fill {
 }
 
 .leaflet-control-attribution {
-  border-top-left-radius: 6px;
+  border-top-right-radius: 6px; /* bottom left corner: rounded towards the map */
   background: rgba(250, 249, 247, 0.75) !important;
   font-size: 11px;
 }
@@ -1094,6 +1094,11 @@ button svg .fill {
     width: auto;
     max-height: 40%;
     padding: 12px 8px 8px;
+  }
+
+  /* The attribution (bottom left) stays above the Layers bottom sheet. */
+  .leaflet-bottom.leaflet-left {
+    bottom: 40%;
   }
 
   /* Selected shape: under the top bar, right of the tool bar. */
