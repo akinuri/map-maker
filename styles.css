@@ -206,7 +206,7 @@ button svg .fill {
   right: 0;
   display: flex;
   width: calc(var(--card-w) + 24px);
-  max-height: calc(100% - 104px); /* clear of the zoom buttons and attribution below */
+  max-height: calc(100% - 40px); /* clear of the attribution line below */
   padding: 12px 12px 16px;
   flex-direction: column;
   gap: 10px;
@@ -1420,4 +1420,18 @@ button svg .fill {
 .is-capturing .leaflet-tile {
   opacity: 1 !important;
   transition: none !important;
+}
+
+/* Zoom buttons: bottom left, lined up with the tool bar above (same margin, padding and button size). */
+.leaflet-left .leaflet-control-zoom.leaflet-bar {
+  margin: 0 0 12px 12px;
+  padding: 5px;
+}
+
+.leaflet-control-zoom.leaflet-bar a,
+.leaflet-touch .leaflet-control-zoom.leaflet-bar a {
+  width: 36px;
+  height: 36px;
+  font-size: 20px;
+  line-height: 36px;
 }

@@ -5,7 +5,7 @@ const DEFAULT_BACKGROUND = "#eceae6"; // --bg in styles.css
 // The starting view (also where Clear map goes back to).
 const DEFAULT_VIEW = { center: [20, 0], zoom: 2 };
 const map = L.map("map", { zoomControl: false }).setView(DEFAULT_VIEW.center, DEFAULT_VIEW.zoom);
-L.control.zoom({ position: "bottomright" }).addTo(map); // top left is taken by the tool bar
+L.control.zoom({ position: "bottomleft" }).addTo(map); // under the tool bar; the right side is the cards
 // User layers. Each has a Leaflet feature group that is on the map while visible.
 const userLayers = [];
 const records = new Map();
@@ -223,7 +223,7 @@ function initTooltips(root = document) {
       content: tooltipContent(text),
       allowHTML: true, // escaped in tooltipContent
       theme: "app",
-      placement: el.closest(".tools") ? "right" : el.closest(".panel, .leaflet-control-zoom") ? "left" : "bottom",
+      placement: el.closest(".tools, .leaflet-control-zoom") ? "right" : el.closest(".panel") ? "left" : "bottom",
       delay: [350, 0],
       offset: [0, 8],
       touch: false,
