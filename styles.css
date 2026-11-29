@@ -1472,3 +1472,8 @@ button svg .fill {
 .is-capturing .leaflet-control-zoom {
   visibility: hidden;
 }
+
+/* Screenshots with the Map hidden: only the drawing, so no attribution (invisible, keeping its place). */
+.is-capturing-without-map .leaflet-control-attribution {
+  visibility: hidden;
+}

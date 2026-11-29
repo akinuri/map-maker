@@ -2572,6 +2572,8 @@ async function downloadScreenshot() {
       });
     }
     document.body.classList.add("is-capturing"); // no outlines on selected points / texts, tiles fully shown
+    // Map hidden: no tiles in the picture, so no attribution either (only your drawing).
+    document.body.classList.toggle("is-capturing-without-map", !basemapVisible);
     // Zoom buttons: hidden by .is-capturing, not left out: the copy keeps their corner's height, so
     // without them the attribution would float up.
     const leaveOut = ["selection-outline", "line-hit-area"];
@@ -2587,7 +2589,7 @@ async function downloadScreenshot() {
     console.error("Could not take the screenshot.", error);
     showStatus(elements.fileStatus, "Could not take the screenshot. Try again once the map has finished loading.", true);
   } finally {
-    document.body.classList.remove("is-capturing");
+    document.body.classList.remove("is-capturing", "is-capturing-without-map");
     elements.screenshotButton.disabled = false;
   }
 }
