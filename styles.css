@@ -1409,3 +1409,15 @@ button svg .fill {
 .card-action:disabled {
   opacity: 0.35;
 }
+
+/* While a screenshot is taken: no selection outlines in the picture (paths' are left out in app.js). */
+.is-capturing .leaflet-marker-icon.is-selected-shape .custom-map-marker,
+.is-capturing .leaflet-marker-icon.is-selected-shape .map-text {
+  outline: none;
+}
+
+/* Tiles fully shown even if their fade-in hasn't finished. */
+.is-capturing .leaflet-tile {
+  opacity: 1 !important;
+  transition: none !important;
+}

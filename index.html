@@ -69,6 +69,9 @@
           <button id="export-button" type="button" class="icon" aria-label="Export GeoJSON" title="Export GeoJSON">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v10m-4-4 4 4 4-4" /><path d="M4 16v2.5A1.5 1.5 0 0 0 5.5 20h13a1.5 1.5 0 0 0 1.5-1.5V16" /></svg>
           </button>
+          <button id="screenshot-button" type="button" class="icon" aria-label="Download screenshot" title="Download screenshot: the map as shown, as a PNG">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8.5A1.5 1.5 0 0 1 5.5 7h2.2l1.5-2h5.6l1.5 2h2.2A1.5 1.5 0 0 1 20 8.5v9a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 17.5z" /><circle cx="12" cy="13" r="3.5" /></svg>
+          </button>
         </div>
         <div class="group">
           <button id="about-button" type="button" class="icon" aria-label="Help and credits" title="Help and credits">
@@ -320,6 +323,10 @@
       crossorigin="anonymous"></script>
     <script src="https://unpkg.com/tippy.js@6.3.7/dist/tippy.umd.min.js"
       integrity="sha384-pjtv4LzKGI/lGxchW/wd/upB/HsGOP/Q2iPYyDU8qo2bp4JLbN34hQkdAArvidZX"
+      crossorigin="anonymous"></script>
+    <!-- Screenshots of the map (Download screenshot). -->
+    <script src="https://unpkg.com/html-to-image@1.11.11/dist/html-to-image.js"
+      integrity="sha384-UbfRVKN3/elS1r7JcK2FhmPP+KlJ4CvYwbyYD7tH+uTkbT9bNJr9eJeQ0FoFbAgz"
       crossorigin="anonymous"></script>
     <script src="colorpicker.js"></script>
     <script src="app.js"></script>

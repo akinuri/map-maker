@@ -14,12 +14,14 @@ let rootOrder = [];
 const basemaps = {
   streets: L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
     maxZoom: 19,
+    crossOrigin: true, // tiles readable by screenshots (the servers allow it)
     attribution: "&copy; OpenStreetMap contributors",
   }),
   satellite: L.tileLayer(
     "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
     {
       maxZoom: 19,
+      crossOrigin: true,
       attribution:
         'Powered by <a href="https://www.esri.com/">Esri</a> | Source: Esri, Vantor, Earthstar Geographics, and the GIS User Community',
     },
@@ -116,6 +118,7 @@ const elements = {
   importFile: document.getElementById("import-file"),
   fileStatus: document.getElementById("file-status"),
   exportButton: document.getElementById("export-button"),
+  screenshotButton: document.getElementById("screenshot-button"),
   streetsButton: document.getElementById("streets-button"),
   satelliteButton: document.getElementById("satellite-button"),
   locationSearch: document.getElementById("location-search"),
@@ -2361,6 +2364,51 @@ elements.importFile.addEventListener("change", async () => {
 });
 
 elements.exportButton.addEventListener("click", exportGeoJSON);
+
+// Download screenshot: the map as shown (background, shapes, texts, labels, attribution) as a PNG,
+// at the screen's pixel density. Not the floating panels (they aren't in the map), the zoom buttons
+// or the selection outlines. Uses html-to-image; tiles are loaded with CORS so they can be read.
+function screenshotFileName() {
+  const now = new Date();
+  const pad = (n) => String(n).padStart(2, "0");
+  return `map-${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}-${pad(now.getHours())}${pad(now.getMinutes())}.png`;
+}
+
+async function downloadScreenshot() {
+  if (!window.htmlToImage) {
+    showStatus(elements.fileStatus, "Screenshots are unavailable: a library couldn't load. Check your connection.", true);
+    return;
+  }
+  elements.screenshotButton.disabled = true;
+  try {
+    // Tiles still loading would be gaps in the picture: wait for them (at most a few seconds).
+    const tiles = basemaps[activeBasemap];
+    if (basemapVisible && tiles.isLoading()) {
+      await new Promise((resolve) => {
+        tiles.once("load", resolve);
+        window.setTimeout(resolve, 5000);
+      });
+    }
+    document.body.classList.add("is-capturing"); // no outlines on selected points / texts, tiles fully shown
+    const leaveOut = ["leaflet-control-zoom", "selection-outline"];
+    const dataUrl = await window.htmlToImage.toPng(map.getContainer(), {
+      pixelRatio: window.devicePixelRatio || 1,
+      filter: (node) => !leaveOut.some((name) => node.classList?.contains(name)),
+    });
+    const link = document.createElement("a");
+    link.href = dataUrl;
+    link.download = screenshotFileName();
+    link.click();
+  } catch (error) {
+    console.error("Could not take the screenshot.", error);
+    showStatus(elements.fileStatus, "Could not take the screenshot. Try again once the map has finished loading.", true);
+  } finally {
+    document.body.classList.remove("is-capturing");
+    elements.screenshotButton.disabled = false;
+  }
+}
+
+elements.screenshotButton.addEventListener("click", downloadScreenshot);
 
 document.addEventListener("keydown", (event) => {
   if (elements.aboutDialog.open) return;
