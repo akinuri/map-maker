@@ -603,6 +603,60 @@ function outlinePath(record, index) {
   selectionOutlines.push({ observer, nodes: [defs, outline] });
 }
 
+// --- Easier line selection ---
+// A line is only as clickable as its stroke, so each line gets an invisible, wider path on top of it
+// (at least LINE_HIT_WIDTH px). It is one of the line's Leaflet interactive targets, so clicks,
+// hover and Move-mode drags on it act on the line. A MutationObserver keeps it on the line's `d`;
+// applyDrawOrder keeps it right after the line, so it never covers shapes drawn above.
+const LINE_HIT_WIDTH = 14;
+
+function lineHitWidth(record) {
+  return Math.max(LINE_HIT_WIDTH, record.strokeWidth + 8);
+}
+
+function attachLineHitArea(record) {
+  const layer = record.layer;
+  const detach = () => {
+    const area = layer._hitArea;
+    if (!area) return;
+    area.observer.disconnect();
+    layer.removeInteractiveTarget(area.hit);
+    area.hit.remove();
+    layer._hitArea = null;
+  };
+  const attach = () => {
+    detach();
+    const path = layer.getElement();
+    if (!path) return;
+    const hit = svgElement("path", {
+      class: "line-hit-area leaflet-interactive", // leaflet-interactive: Leaflet's CSS lets it take the pointer
+      fill: "none",
+      stroke: "transparent",
+      "stroke-width": lineHitWidth(record),
+      "stroke-linecap": "round",
+      "stroke-linejoin": "round",
+      d: path.getAttribute("d") || "",
+    });
+    path.after(hit);
+    layer.addInteractiveTarget(hit);
+    // Move mode: Geoman starts a drag from a mousedown on the line's own element, so pass ours on
+    // (only then: otherwise Leaflet would see every mousedown twice).
+    const forward = (event) => {
+      if (!layer.pm?.layerDragEnabled()) return;
+      const Copy = event instanceof TouchEvent ? TouchEvent : MouseEvent;
+      path.dispatchEvent(new Copy(event.type, event));
+    };
+    hit.addEventListener("mousedown", forward);
+    hit.addEventListener("touchstart", forward, { passive: true });
+    const observer = new MutationObserver(() => hit.setAttribute("d", path.getAttribute("d") || ""));
+    observer.observe(path, { attributes: true, attributeFilter: ["d"] });
+    layer._hitArea = { hit, observer };
+  };
+  layer.on("add", attach);
+  layer.on("remove", detach);
+  if (map.hasLayer(layer)) attach();
+}
+
 function applyStyle(record) {
   if (record.kind === "Text") {
     record.layer.setIcon(textIcon(record));
@@ -618,6 +672,7 @@ function applyStyle(record) {
       fillColor: record.fillColor,
       fillOpacity: record.fillOpacity,
     });
+    record.layer._hitArea?.hit.setAttribute("stroke-width", lineHitWidth(record)); // follows the width
   }
   if (selectedIds.has(record.id)) record.layer.getElement()?.classList.add("is-selected-shape");
 }
@@ -1201,7 +1256,11 @@ function applyDrawOrder() {
   [...orderedShapes()].reverse().forEach((record) => {
     rank += 1;
     if (record.layer instanceof L.Marker) record.layer.setZIndexOffset(rank * 10000);
-    else if (map.hasLayer(record.layer)) record.layer.bringToFront();
+    else if (map.hasLayer(record.layer)) {
+      record.layer.bringToFront();
+      const hit = record.layer._hitArea?.hit;
+      if (hit) record.layer.getElement()?.after(hit); // a line's click area stays with it
+    }
   });
 }
 
@@ -1706,6 +1765,7 @@ function addFeature(layer, properties = {}, layerId = undefined, styleBase = BUI
   if (hidden) containerGroup(record).removeLayer(layer); // Geoman may have put a new shape there already
   else containerGroup(record).addLayer(layer);
   layer.on("click", (event) => selectFeature(id, false, selectionMode(event.originalEvent)));
+  if (kind === "Line") attachLineHitArea(record); // easier to click than its thin stroke
   // Live measurements while the selected shape is reshaped or moved.
   layer.on("pm:edit pm:drag pm:markerdrag", () => {
     if (selectedId === id && selectedIds.size === 1) updateMeasurements(record);
@@ -2479,7 +2539,7 @@ async function downloadScreenshot() {
       });
     }
     document.body.classList.add("is-capturing"); // no outlines on selected points / texts, tiles fully shown
-    const leaveOut = ["leaflet-control-zoom", "selection-outline"];
+    const leaveOut = ["leaflet-control-zoom", "selection-outline", "line-hit-area"];
     const dataUrl = await window.htmlToImage.toPng(map.getContainer(), {
       pixelRatio: window.devicePixelRatio || 1,
       filter: (node) => !leaveOut.some((name) => node.classList?.contains(name)),
