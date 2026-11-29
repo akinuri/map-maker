@@ -23,16 +23,19 @@ const records = new Map();
 const looseGroup = L.featureGroup().addTo(map);
 // The top level of the list, top first: layers and loose shapes ({ kind: "layer" | "shape", id }).
 let rootOrder = [];
+// Tiles exist up to zoom 19; beyond it (up to 21, 4× closer) Leaflet enlarges them: blurrier
+// background, but the shapes stay sharp, for precise drawing.
+const TILE_ZOOM = { maxNativeZoom: 19, maxZoom: 21 };
 const basemaps = {
   streets: L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
-    maxZoom: 19,
+    ...TILE_ZOOM,
     crossOrigin: true, // tiles readable by screenshots (the servers allow it)
     attribution: "&copy; OpenStreetMap contributors",
   }),
   satellite: L.tileLayer(
     "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
     {
-      maxZoom: 19,
+      ...TILE_ZOOM,
       crossOrigin: true,
       attribution:
         'Powered by <a href="https://www.esri.com/">Esri</a> | Source: Esri, Vantor, Earthstar Geographics, and the GIS User Community',
