@@ -1477,3 +1477,9 @@ button svg .fill {
 .is-capturing-without-map .leaflet-control-attribution {
   visibility: hidden;
 }
+
+/* While the remembered open / closed cards are restored on load: no animation. */
+.cards-restoring .panel .card::details-content,
+.cards-restoring .panel .card > summary::after {
+  transition: none !important;
+}

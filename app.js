@@ -2683,6 +2683,36 @@ elements.redoButton.addEventListener("click", redo);
 // Like the interior-design app: middle-click or Ctrl/Cmd+click a card header to open or close
 // every right card, following the clicked one. (Not via a button in the header, e.g. New layer.)
 const foldingCards = [...document.querySelectorAll(".panel details.card")];
+
+// Which cards are open is remembered per browser (like the 3D app), not in the map: { layers: true, … }.
+const CARDS_KEY = "mapmaker.cards";
+let cardState = {};
+try {
+  cardState = JSON.parse(window.localStorage.getItem(CARDS_KEY) ?? "{}") ?? {};
+} catch (error) {
+  cardState = {}; // storage unavailable or unreadable: all open, as in the HTML
+}
+
+// Restored without the open / close animation (it would show the cards folding on load): the
+// animation is off until the restored state has been drawn.
+document.documentElement.classList.add("cards-restoring");
+window.requestAnimationFrame(() => window.requestAnimationFrame(() => {
+  document.documentElement.classList.remove("cards-restoring");
+}));
+
+foldingCards.forEach((card) => {
+  const name = card.dataset.card;
+  if (typeof cardState[name] === "boolean") card.open = cardState[name];
+  card.addEventListener("toggle", () => {
+    cardState[name] = card.open;
+    try {
+      window.localStorage.setItem(CARDS_KEY, JSON.stringify(cardState));
+    } catch (error) {
+      // not remembered: fine
+    }
+  });
+});
+
 foldingCards.forEach((card) => {
   const summary = card.querySelector("summary");
   const toggleAll = () => {
