@@ -35,4 +35,4 @@ Map data and place search © [OpenStreetMap contributors](https://www.openstreet
 
 ## Screenshot
 
-![Map Maker with a park area selected, its stroke and fill settings open, and two layers in the Layers card](docs/screenshot.webp)
+![Map Maker with a park area selected (its measurements and stroke and fill settings in the card), a text and name labels on the map, two layers plus loose shapes in the Layers card, and the Settings card open](docs/screenshot.webp)
