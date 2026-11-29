@@ -25,7 +25,8 @@ const basemaps = {
     },
   ),
 };
-let selectedId = null;
+let selectedId = null; // the shape last clicked: the card shows its values
+let selectedIds = new Set(); // every selected shape (Ctrl / Shift+click adds), selectedId included
 let activeLayerId = null; // new shapes are drawn into this layer
 let renamingLayerId = null;
 let draggedFeatureId = null;
@@ -55,6 +56,8 @@ const elements = {
   addLayerButton: document.getElementById("add-layer-button"),
   properties: document.getElementById("properties"),
   featureName: document.getElementById("feature-name"),
+  featureNameRow: document.getElementById("feature-name-row"),
+  selectionTitle: document.getElementById("selection-title"),
   featureNameLabel: document.getElementById("feature-name-label"),
   featureLabelRow: document.getElementById("feature-label-row"),
   textSection: document.getElementById("text-section"),
@@ -517,13 +520,14 @@ function styleProperties(record) {
 const SVG_NS = "http://www.w3.org/2000/svg";
 const OUTLINE_GAP = 3; // px between the shape's edge and the outline
 const OUTLINE_WIDTH = 2;
-let selectionOutline = null; // { observer, nodes } while shown
+let selectionOutlines = []; // { observer, nodes } per outlined shape
 
 function clearSelectionOutline() {
-  if (!selectionOutline) return;
-  selectionOutline.observer.disconnect();
-  selectionOutline.nodes.forEach((node) => node.remove());
-  selectionOutline = null;
+  selectionOutlines.forEach(({ observer, nodes }) => {
+    observer.disconnect();
+    nodes.forEach((node) => node.remove());
+  });
+  selectionOutlines = [];
 }
 
 function svgElement(name, attributes) {
@@ -532,10 +536,14 @@ function svgElement(name, attributes) {
   return element;
 }
 
+// Every selected path gets its outline (points / texts: CSS on the marker).
 function refreshSelectionOutline() {
   clearSelectionOutline();
-  const record = records.get(selectedId);
-  if (!record || record.layer instanceof L.Marker || !map.hasLayer(record.layer)) return; // points: CSS
+  selectedRecords().forEach(outlinePath);
+}
+
+function outlinePath(record, index) {
+  if (record.layer instanceof L.Marker || !map.hasLayer(record.layer)) return;
   const path = record.layer.getElement();
   if (!path?.ownerSVGElement) return;
 
@@ -548,7 +556,8 @@ function refreshSelectionOutline() {
     "stroke-linejoin": "round",
     "stroke-linecap": "round",
   });
-  const mask = svgElement("mask", { id: "selection-outline-mask", maskUnits: "userSpaceOnUse", ...far });
+  const maskId = `selection-outline-mask-${index}`;
+  const mask = svgElement("mask", { id: maskId, maskUnits: "userSpaceOnUse", ...far });
   mask.append(svgElement("rect", { ...far, fill: "white" }), hole);
   const defs = svgElement("defs", {});
   defs.append(mask);
@@ -559,7 +568,7 @@ function refreshSelectionOutline() {
     "stroke-dasharray": "6 5",
     "stroke-linejoin": "round",
     "stroke-linecap": "butt", // round caps on this wide stroke would fill the gaps
-    mask: "url(#selection-outline-mask)",
+    mask: `url(#${maskId})`,
   });
 
   const sync = () => {
@@ -572,7 +581,7 @@ function refreshSelectionOutline() {
   path.parentNode.append(outline); // after every shape: on top
   const observer = new MutationObserver(sync);
   observer.observe(path, { attributes: true, attributeFilter: ["d"] });
-  selectionOutline = { observer, nodes: [defs, outline] };
+  selectionOutlines.push({ observer, nodes: [defs, outline] });
 }
 
 function applyStyle(record) {
@@ -591,7 +600,7 @@ function applyStyle(record) {
       fillOpacity: record.fillOpacity,
     });
   }
-  if (record.id === selectedId) record.layer.getElement()?.classList.add("is-selected-shape");
+  if (selectedIds.has(record.id)) record.layer.getElement()?.classList.add("is-selected-shape");
 }
 
 function setRange(input, output, value, suffix) {
@@ -620,34 +629,41 @@ function defaultStyleFrom(record) {
   return { ...stroke, fill: record.fill, fillColor: record.fillColor, fillOpacity: record.fillOpacity };
 }
 
-function updateStyleInputs(record) {
-  const isPoint = record.kind === "Point";
-  const isArea = record.kind === "Area";
-  const isText = record.kind === "Text";
-  elements.pointColorRow.hidden = !isPoint;
-  elements.strokeSection.hidden = isPoint || isText;
-  elements.fillSection.hidden = !isArea;
-  elements.textSection.hidden = !isText;
-  elements.featureNameLabel.textContent = isText ? "Text" : "Name";
-  elements.featureLabelRow.hidden = isText; // a text always shows itself
-  if (isText) {
+// `record` gives the values (the last clicked); `chosen` (all selected) decides which controls show:
+// only what they all have. All texts: the Text section. Lines and areas: Stroke (and Fill if all are
+// areas). Any other mix: one Color (a point's marker, a text's colour, a line's / area's stroke).
+function updateStyleInputs(record, chosen = [record]) {
+  const kinds = new Set(chosen.map((other) => other.kind));
+  const only = (...allowed) => [...kinds].every((kind) => allowed.includes(kind));
+  const allText = only("Text");
+  const allPaths = only("Line", "Area");
+  const allAreas = only("Area");
+  elements.pointColorRow.hidden = allText || allPaths;
+  elements.strokeSection.hidden = !allPaths;
+  elements.fillSection.hidden = !allAreas;
+  elements.textSection.hidden = !allText;
+  elements.featureNameLabel.textContent = record.kind === "Text" ? "Text" : "Name";
+  elements.featureLabelRow.hidden = allText; // a text always shows itself
+  elements.featurePointColor.value = record.color;
+  if (allText) {
     elements.textColor.value = record.color;
     setRange(elements.textSize, elements.textSizeValue, record.textSize, " px");
     elements.textBold.checked = record.bold;
     elements.textHalo.checked = record.halo;
     return;
   }
+  if (!allPaths) return;
 
-  elements.featurePointColor.value = record.color;
   elements.featureColor.value = record.color;
-  elements.featureStroke.hidden = !isArea;
-  elements.strokeFromFill.hidden = !isArea; // only areas have a fill to copy from
+  elements.featureStroke.hidden = !allAreas;
+  elements.strokeFromFill.hidden = !allAreas; // only areas have a fill to copy from
   elements.featureStroke.checked = record.stroke;
-  elements.featureStroke.disabled = isArea && !record.fill;
+  elements.featureStroke.disabled = allAreas && !record.fill;
   elements.strokeSection.disabled = !record.stroke; // keeps the legend's checkbox usable
   setRange(elements.featureStrokeWidth, elements.featureStrokeWidthValue, record.strokeWidth, " px");
   setRange(elements.featureStrokeOpacity, elements.featureStrokeOpacityValue, Math.round(record.strokeOpacity * 100), "%");
 
+  if (!allAreas) return;
   elements.featureFill.checked = record.fill;
   elements.featureFill.disabled = !record.stroke;
   elements.fillSection.disabled = !record.fill;
@@ -900,10 +916,10 @@ const redo = () => stepHistory(1);
 function restoreSnapshot(json) {
   const state = JSON.parse(json);
   const collapsed = new Map(userLayers.map((userLayer) => [userLayer.id, userLayer.collapsed]));
-  const selected = selectedId;
   loadShapes(state.layers, state.features, state.root, activeLayerId);
   userLayers.forEach((userLayer) => { userLayer.collapsed = collapsed.get(userLayer.id) ?? false; });
-  selectedId = records.has(selected) ? selected : null;
+  pruneSelection(); // the selected shapes that still exist stay selected
+  syncSelectionClasses();
   renderFeatureList();
   saveProject(false); // saved, but not a new undo step
 }
@@ -1084,7 +1100,7 @@ function setLayerVisible(id, visible) {
     userLayer.group.eachLayer(applyInteractionMode);
   } else {
     map.removeLayer(userLayer.group);
-    if (records.get(selectedId)?.layerId === id) selectedId = null;
+    layerShapes(id).forEach((record) => deselect(record.id));
   }
   renderFeatureList();
   saveProject();
@@ -1107,8 +1123,10 @@ function deleteLayer(id) {
     !window.confirm(`Delete layer "${userLayer.name}" and its ${shapes.length} shape${shapes.length === 1 ? "" : "s"}?`)) {
     return;
   }
-  shapes.forEach((record) => records.delete(record.id));
-  if (!records.has(selectedId)) selectedId = null;
+  shapes.forEach((record) => {
+    deselect(record.id);
+    records.delete(record.id);
+  });
   map.removeLayer(userLayer.group);
   userLayers.splice(index, 1);
   removeFromRoot("layer", id);
@@ -1158,7 +1176,7 @@ function moveFeatureToLayer(featureId, layerId, index = 0) {
     if (!record.hidden) containerGroup(record).addLayer(record.layer);
     if (target && !target.visible) setLayerVisible(layerId, true); // show where it went
     if (!record.hidden) applyInteractionMode(record.layer);
-    if (record.id === selectedId) record.layer.getElement()?.classList.add("is-selected-shape");
+    if (selectedIds.has(record.id)) record.layer.getElement()?.classList.add("is-selected-shape");
   }
   placeRecord(record, record.layerId, index);
   renderFeatureList();
@@ -1174,9 +1192,8 @@ function setFeatureVisible(id, visible) {
     containerGroup(record)?.addLayer(record.layer);
     if (containerVisible(record)) applyInteractionMode(record.layer);
   } else {
-    record.layer.getElement()?.classList.remove("is-selected-shape");
+    deselect(id);
     containerGroup(record)?.removeLayer(record.layer);
-    if (selectedId === id) selectedId = null;
   }
   renderFeatureList();
   saveProject();
@@ -1207,7 +1224,7 @@ function iconButton(className, label, icon, onClick) {
 function renderFeatureItem(record, userLayer) {
   const item = document.createElement("button");
   item.type = "button";
-  item.className = `feature-item${record.id === selectedId ? " is-selected" : ""}`;
+  item.className = `feature-item${selectedIds.has(record.id) ? " is-selected" : ""}`;
   item.setAttribute("aria-label", `Select ${record.name} (${record.kind})`);
   item.draggable = true;
 
@@ -1224,11 +1241,11 @@ function renderFeatureItem(record, userLayer) {
   name.textContent = record.name;
 
   item.append(iconContainer, name); // the icon shows the kind
-  item.addEventListener("click", () => {
-    // Selecting shows it, wherever it was hidden.
+  item.addEventListener("click", (event) => {
+    // Selecting shows it, wherever it was hidden. Ctrl / Shift+click adds to the selection.
     if (userLayer && !userLayer.visible) setLayerVisible(userLayer.id, true);
     if (record.hidden) setFeatureVisible(record.id, true);
-    selectFeature(record.id, true);
+    selectFeature(record.id, true, selectionMode(event));
   });
 
   const visibility = iconButton(
@@ -1469,21 +1486,32 @@ function updateProperties() {
   elements.mapOpacityValue.textContent = `${percent}%`;
 
   const record = records.get(selectedId);
+  const chosen = selectedRecords();
+  const multiple = chosen.length > 1;
   elements.defaultFromSelected.disabled = !record; // Settings: New shapes, Copy selected
   elements.properties.hidden = !record;
   if (!record) return;
-  if (document.activeElement !== elements.featureName) {
+  // Several shapes: their shared settings; the name and measurements are per shape.
+  elements.selectionTitle.textContent = multiple ? `${chosen.length} shapes` : "Selected shape";
+  elements.featureNameRow.hidden = multiple;
+  elements.featureMeasurements.hidden = multiple;
+  if (!multiple && document.activeElement !== elements.featureName) {
     elements.featureName.value = record.name;
     fitNameField();
   }
-  updateStyleInputs(record);
-  elements.featureLabel.checked = record.label;
-  updateMeasurements(record);
+  updateStyleInputs(record, chosen);
+  const labelled = chosen.filter((other) => other.kind !== "Text");
+  elements.featureLabel.checked = labelled.length > 0 && labelled.every((other) => other.label);
+  elements.featureLabel.indeterminate = labelled.some((other) => other.label) && !elements.featureLabel.checked;
+  if (!multiple) updateMeasurements(record);
+  const layerIds = new Set(chosen.map((other) => other.layerId ?? ""));
   elements.featureLayer.replaceChildren(
+    ...(layerIds.size > 1 ? [new Option("Mixed", "__mixed")] : []),
     new Option("None", ""),
     ...userLayers.map((userLayer) => new Option(userLayer.name, userLayer.id)),
   );
-  elements.featureLayer.value = record.layerId ?? "";
+  elements.featureLayer.value = layerIds.size > 1 ? "__mixed" : record.layerId ?? "";
+  if (layerIds.size > 1) elements.featureLayer.options[0].disabled = true; // shown, not pickable
 }
 
 // Map padding that keeps framed shapes clear of the floating bars and cards.
@@ -1528,26 +1556,69 @@ function frameLayers(leafletLayers, maxZoom = 17) {
   return true;
 }
 
-// Focus (F): the selected shape, else every shape in a visible layer.
+// Focus (F): the selected shapes, else every shape in a visible layer.
 function focusView() {
-  const selected = records.get(selectedId);
-  const shapes = selected
-    ? [selected]
+  const selected = selectedRecords();
+  const shapes = selected.length > 0
+    ? selected
     : Array.from(records.values()).filter((record) => !record.hidden && containerVisible(record));
   if (!frameLayers(shapes.map((record) => record.layer))) {
     showStatus(elements.locationStatus, "Nothing to focus on: there are no visible shapes.");
   }
 }
 
-function selectFeature(id, moveToFeature = false) {
-  baseSelection = null; // one selection at a time: a shape, or the Map / Background row
-  if (id !== selectedId) elements.featureName.blur();
-  records.get(selectedId)?.layer.getElement()?.classList.remove("is-selected-shape");
-  selectedId = records.has(id) ? id : null;
-  records.get(selectedId)?.layer.getElement()?.classList.add("is-selected-shape");
+// --- Selection: one or more shapes ---
+
+// The selected shapes, in list order.
+function selectedRecords() {
+  return orderedShapes().filter((record) => selectedIds.has(record.id));
+}
+
+// Takes a shape out of the selection (deleted, hidden…); the last clicked one moves on.
+function deselect(id) {
+  if (!selectedIds.delete(id)) return;
+  records.get(id)?.layer.getElement()?.classList.remove("is-selected-shape");
+  if (selectedId === id) selectedId = [...selectedIds].at(-1) ?? null;
+}
+
+// Keeps the selection to shapes that still exist and are shown (after deleting, undo…).
+function pruneSelection() {
+  [...selectedIds].forEach((id) => {
+    if (!records.has(id) || records.get(id).hidden || !containerVisible(records.get(id))) deselect(id);
+  });
+  if (!selectedIds.has(selectedId)) selectedId = [...selectedIds].at(-1) ?? null;
+}
+
+function syncSelectionClasses() {
+  records.forEach((record) => {
+    record.layer.getElement()?.classList.toggle("is-selected-shape", selectedIds.has(record.id));
+  });
+}
+
+// Ctrl / Cmd / Shift held while clicking: add to (or take from) the selection.
+function selectionMode(event) {
+  return event && (event.ctrlKey || event.metaKey || event.shiftKey) ? "toggle" : "replace";
+}
+
+// `mode` "replace": just this shape (null: nothing); "toggle": add it, or take it out if selected.
+function selectFeature(id, moveToFeature = false, mode = "replace") {
+  baseSelection = null; // one selection at a time: shapes, or the Map / Background row
+  if (mode === "toggle" && records.has(id)) {
+    if (selectedIds.has(id)) {
+      deselect(id);
+    } else {
+      selectedIds.add(id);
+      selectedId = id;
+    }
+  } else {
+    if (id !== selectedId) elements.featureName.blur();
+    selectedIds = new Set(records.has(id) ? [id] : []);
+    selectedId = records.has(id) ? id : null;
+  }
+  syncSelectionClasses();
   const selectedLayer = findLayer(records.get(selectedId)?.layerId);
   if (selectedLayer) selectedLayer.collapsed = false; // show it in the list
-  if (moveToFeature && selectedId) {
+  if (moveToFeature && selectedId && mode === "replace") {
     const layer = records.get(selectedId).layer;
     if (layer.getBounds) {
       frameLayers([layer], Math.max(map.getZoom(), 15));
@@ -1587,10 +1658,10 @@ function addFeature(layer, properties = {}, layerId = undefined, styleBase = BUI
   applyStyle(record);
   if (hidden) containerGroup(record).removeLayer(layer); // Geoman may have put a new shape there already
   else containerGroup(record).addLayer(layer);
-  layer.on("click", () => selectFeature(id));
+  layer.on("click", (event) => selectFeature(id, false, selectionMode(event.originalEvent)));
   // Live measurements while the selected shape is reshaped or moved.
   layer.on("pm:edit pm:drag pm:markerdrag", () => {
-    if (selectedId === id) updateMeasurements(record);
+    if (selectedId === id && selectedIds.size === 1) updateMeasurements(record);
   });
   layer.on("pm:edit pm:dragend pm:markerdragend", () => {
     refreshLabelPosition(record);
@@ -1601,15 +1672,22 @@ function addFeature(layer, properties = {}, layerId = undefined, styleBase = BUI
   return record;
 }
 
-function removeFeature(id) {
-  const record = records.get(id);
-  if (!record) return;
-  containerGroup(record)?.removeLayer(record.layer);
-  records.delete(id);
-  removeFromRoot("shape", id);
-  if (selectedId === id) selectedId = null;
+// Deletes shapes (one render and save for all).
+function removeFeatures(ids) {
+  ids.forEach((id) => {
+    const record = records.get(id);
+    if (!record) return;
+    deselect(id);
+    containerGroup(record)?.removeLayer(record.layer);
+    records.delete(id);
+    removeFromRoot("shape", id);
+  });
   renderFeatureList();
   saveProject();
+}
+
+function removeFeature(id) {
+  removeFeatures([id]);
 }
 
 // Replaces all layers with the given saved ones (or one empty layer).
@@ -1665,6 +1743,7 @@ function loadProject(project) {
   }
 
   selectedId = null;
+  selectedIds = new Set();
   loadShapes(project.layers, project.features, project.root, project.activeLayer);
 
   setBasemap(project.basemap === "satellite" ? "satellite" : "streets");
@@ -1913,22 +1992,32 @@ elements.featureName.addEventListener("input", () => {
   saveProject();
 });
 
-// The Text section of the Selected shape card.
-["textColor", "textSize", "textBold", "textHalo"].forEach((key) => {
-  elements[key].addEventListener("input", () => {
-    const record = records.get(selectedId);
-    if (record?.kind !== "Text") return;
-    Object.assign(record, textStyleFrom({
-      "text-color": elements.textColor.value,
-      "text-size": elements.textSize.value,
-      "text-bold": elements.textBold.checked,
-      "text-halo": elements.textHalo.checked,
-    }));
+// Applies one changed control to every selected shape it's for: only that setting, so the
+// shapes' other settings stay their own.
+function applyToSelection(change) {
+  const chosen = selectedRecords();
+  if (chosen.length === 0) return;
+  chosen.forEach((record) => {
+    if (change(record) === false) return; // not for this kind
     applyStyle(record);
     updateFeatureProperties(record);
-    renderFeatureList();
-    saveProject();
   });
+  renderFeatureList(); // list icon colours; also re-syncs the card
+  saveProject();
+}
+
+// The Text section of the Selected shape card (texts only).
+const TEXT_CONTROLS = {
+  textColor: (record) => { record.color = elements.textColor.value; },
+  textSize: (record) => { record.textSize = clampNumber(elements.textSize.value, 8, 48, TEXT_DEFAULTS.textSize); },
+  textBold: (record) => { record.bold = elements.textBold.checked; },
+  textHalo: (record) => { record.halo = elements.textHalo.checked; },
+};
+Object.entries(TEXT_CONTROLS).forEach(([key, change]) => {
+  elements[key].addEventListener("input", () => applyToSelection((record) => {
+    if (record.kind !== "Text") return false;
+    return change(record);
+  }));
 });
 
 // Right-click a colour picker: back to its default, applied like picking it (double-click can't be
@@ -1968,13 +2057,17 @@ window.ColorPicker?.setPaletteSource(() => {
 });
 
 // Copy buttons next to the colour pickers: take the other colour (applied like picking it).
-function copyColor(from, to) {
-  to.value = from.value;
-  to.dispatchEvent(new Event("input", { bubbles: true }));
-}
-
-elements.strokeFromFill.addEventListener("click", () => copyColor(elements.featureFillColor, elements.featureColor));
-elements.fillFromStroke.addEventListener("click", () => copyColor(elements.featureColor, elements.featureFillColor));
+// Each selected area takes its own other colour (not the card's), like picking it.
+elements.strokeFromFill.addEventListener("click", () => applyToSelection((record) => {
+  if (!isArea(record)) return false;
+  record.color = record.fillColor;
+  return undefined;
+}));
+elements.fillFromStroke.addEventListener("click", () => applyToSelection((record) => {
+  if (!isArea(record)) return false;
+  record.fillColor = record.color;
+  return undefined;
+}));
 
 // Double-click a slider: back to its default (data-default), applied like a drag would be.
 document.querySelectorAll('input[type="range"][data-default]').forEach((slider) => {
@@ -2009,14 +2102,11 @@ elements.mapOpacity.addEventListener("input", () => {
 });
 
 // A shape's own "Name on map" (an edit: undoable, saved with the shape).
-elements.featureLabel.addEventListener("input", () => {
-  const record = records.get(selectedId);
-  if (!record) return;
+elements.featureLabel.addEventListener("input", () => applyToSelection((record) => {
+  if (record.kind === "Text") return false;
   record.label = elements.featureLabel.checked;
-  updateFeatureProperties(record);
-  renderFeatureList();
-  saveProject();
-});
+  return undefined;
+}));
 
 // Settings: names on the map for all shapes (a display setting, like Map / Background).
 elements.showLabels.addEventListener("input", () => {
@@ -2073,8 +2163,11 @@ elements.backgroundColor.addEventListener("input", () => {
   saveView();
 });
 
+// Moves every selected shape there (on top, keeping their order).
 elements.featureLayer.addEventListener("change", () => {
-  moveFeatureToLayer(selectedId, elements.featureLayer.value);
+  const layerId = elements.featureLayer.value;
+  if (layerId === "__mixed") return;
+  selectedRecords().reverse().forEach((record) => moveFeatureToLayer(record.id, layerId));
 });
 
 elements.addLayerButton.addEventListener("click", (event) => {
@@ -2088,34 +2181,29 @@ elements.featureName.addEventListener("blur", () => {
   if (record) elements.featureName.value = record.name;
 });
 
-// Style inputs in the Selected shape card: all read together into the record.
-const styleInputs = [
-  "featurePointColor", "featureColor", "featureStroke", "featureStrokeWidth", "featureStrokeOpacity",
-  "featureFill", "featureFillColor", "featureFillOpacity",
-];
-
-styleInputs.forEach((key) => {
-  elements[key].addEventListener("input", () => {
-    const record = records.get(selectedId);
-    if (!record) return;
-    record.color = record.kind === "Point" ? elements.featurePointColor.value : elements.featureColor.value;
-    record.strokeWidth = clampNumber(elements.featureStrokeWidth.value, 1, 12, 3);
-    record.strokeOpacity = clampNumber(elements.featureStrokeOpacity.value, 0, 100, 90) / 100;
-    if (record.kind === "Area") {
-      record.stroke = elements.featureStroke.checked;
-      record.fill = elements.featureFill.checked;
-      record.fillColor = elements.featureFillColor.value;
-      record.fillOpacity = clampNumber(elements.featureFillOpacity.value, 0, 100, 18) / 100;
-    }
-    applyStyle(record);
-    updateFeatureProperties(record);
-    renderFeatureList(); // list icon colour; also re-syncs the card
-    saveProject();
-  });
+// Style controls in the Selected shape card, each for the kinds that have it. An area keeps at
+// least one of stroke and fill.
+const isPath = (record) => record.kind === "Line" || record.kind === "Area";
+const isArea = (record) => record.kind === "Area";
+const STYLE_CONTROLS = {
+  featurePointColor: (record) => { record.color = elements.featurePointColor.value; }, // any kind
+  featureColor: (record) => isPath(record) && void (record.color = elements.featureColor.value),
+  featureStrokeWidth: (record) => isPath(record)
+    && void (record.strokeWidth = clampNumber(elements.featureStrokeWidth.value, 1, 12, 3)),
+  featureStrokeOpacity: (record) => isPath(record)
+    && void (record.strokeOpacity = clampNumber(elements.featureStrokeOpacity.value, 0, 100, 90) / 100),
+  featureStroke: (record) => isArea(record) && void (record.stroke = elements.featureStroke.checked || !record.fill),
+  featureFill: (record) => isArea(record) && void (record.fill = elements.featureFill.checked || !record.stroke),
+  featureFillColor: (record) => isArea(record) && void (record.fillColor = elements.featureFillColor.value),
+  featureFillOpacity: (record) => isArea(record)
+    && void (record.fillOpacity = clampNumber(elements.featureFillOpacity.value, 0, 100, 18) / 100),
+};
+Object.entries(STYLE_CONTROLS).forEach(([key, change]) => {
+  elements[key].addEventListener("input", () => applyToSelection(change));
 });
 
 elements.deleteFeatureButton.addEventListener("click", () => {
-  removeFeature(selectedId);
+  removeFeatures([...selectedIds]);
 });
 
 // Picking a background also shows the map if it was hidden.
@@ -2234,8 +2322,8 @@ document.addEventListener("keydown", (event) => {
     return;
   }
 
-  if ((event.key === "Delete" || event.key === "Backspace") && selectedId) {
-    removeFeature(selectedId);
+  if ((event.key === "Delete" || event.key === "Backspace") && selectedIds.size > 0) {
+    removeFeatures([...selectedIds]);
   }
 
   if (event.key.toLowerCase() === "f" && !event.ctrlKey && !event.metaKey && !event.altKey) {
