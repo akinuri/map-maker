@@ -1427,16 +1427,28 @@ button svg .fill {
   transition: none !important;
 }
 
-/* Zoom buttons: bottom left, lined up with the tool bar above (same margin, padding and button size). */
+/* Zoom buttons: bottom left, under the tool bar (same left edge), small: they're minor actions. */
 .leaflet-left .leaflet-control-zoom.leaflet-bar {
   margin: 0 0 12px 12px;
-  padding: 5px;
+  padding: 3px;
 }
 
 .leaflet-control-zoom.leaflet-bar a,
 .leaflet-touch .leaflet-control-zoom.leaflet-bar a {
-  width: 36px;
-  height: 36px;
-  font-size: 20px;
-  line-height: 36px;
+  display: grid;
+  width: 26px;
+  height: 26px;
+  place-items: center;
+  /* All four corners (Leaflet squares off the first / last button's outer ones); 6px inside the
+     bar's 10px: 3px padding + 1px border. */
+  border-radius: 6px;
+}
+
+.leaflet-control-zoom a svg {
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-width: 2;
 }
