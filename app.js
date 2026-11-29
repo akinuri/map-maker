@@ -2572,7 +2572,9 @@ async function downloadScreenshot() {
       });
     }
     document.body.classList.add("is-capturing"); // no outlines on selected points / texts, tiles fully shown
-    const leaveOut = ["leaflet-control-zoom", "selection-outline", "line-hit-area"];
+    // Zoom buttons: hidden by .is-capturing, not left out: the copy keeps their corner's height, so
+    // without them the attribution would float up.
+    const leaveOut = ["selection-outline", "line-hit-area"];
     const dataUrl = await window.htmlToImage.toPng(map.getContainer(), {
       pixelRatio: window.devicePixelRatio || 1,
       filter: (node) => !leaveOut.some((name) => node.classList?.contains(name)),

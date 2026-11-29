@@ -1467,3 +1467,8 @@ button svg .fill {
   cursor: default;
   user-select: none;
 }
+
+/* Screenshots: the zoom buttons are invisible but keep their place (so the attribution stays at the bottom). */
+.is-capturing .leaflet-control-zoom {
+  visibility: hidden;
+}
