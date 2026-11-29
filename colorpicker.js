@@ -210,10 +210,10 @@
   hexField.append(hexName, hexInput);
   fields.append(hexField);
 
-  const hint = el("p", "cp-hint");
-  hint.textContent = "Scroll to adjust · Shift ×10";
 
-  root.append(area, hueBar, row, fields, hint);
+  const palette = el("div", "cp-palette", { role: "group", "aria-label": "Colours in use and recent" });
+
+  root.append(area, hueBar, row, fields, palette); // the palette last, apart from the controls
   document.body.append(root);
 
   // --- State: HSL, exact (fields show it rounded), so opening on a colour doesn't shift it.
@@ -371,17 +371,61 @@
     root.style.top = `${top}px`;
   }
 
+  // --- Palette: colours in use (from the app, most used first), then recent picks ---
+  const RECENT_KEY = "mapmaker.recentColors";
+  const PALETTE_SIZE = 16;
+  let paletteSource = () => []; // set by the app: the colours its map uses
+  let openedWith = null; // the input's value when the picker opened
+
+  function recentColors() {
+    try {
+      const saved = JSON.parse(window.localStorage.getItem(RECENT_KEY) ?? "[]");
+      return Array.isArray(saved) ? saved.map(parseHex).filter(Boolean) : [];
+    } catch (error) {
+      return [];
+    }
+  }
+
+  function rememberColor(hex) {
+    const recent = [hex, ...recentColors().filter((other) => other !== hex)].slice(0, PALETTE_SIZE);
+    try {
+      window.localStorage.setItem(RECENT_KEY, JSON.stringify(recent));
+    } catch (error) {
+      // not remembered: fine
+    }
+  }
+
+  function renderPalette() {
+    const used = (paletteSource() ?? []).map(parseHex).filter(Boolean);
+    const colors = [...new Set([...used, ...recentColors()])].slice(0, PALETTE_SIZE);
+    palette.replaceChildren(...colors.map((hex) => {
+      const swatch = el("button", "cp-swatch", { type: "button", title: hex, "aria-label": `Use ${hex}` });
+      swatch.style.background = hex;
+      swatch.classList.toggle("is-current", hex === currentHex());
+      swatch.addEventListener("click", () => {
+        setFromHex(hex);
+        emit();
+        renderPalette(); // the current one is outlined
+      });
+      return swatch;
+    }));
+    palette.hidden = colors.length === 0;
+  }
+
   function open(input) {
     if (input.disabled || input.matches(":disabled")) return;
     target = input;
     input._tippy?.hide(); // its tooltip (shown on focus) would sit over the picker
     setFromHex(parseHex(input.value) ?? "#000000");
+    openedWith = currentHex();
     root.hidden = false;
     render();
+    renderPalette();
     position();
   }
 
   function close() {
+    if (target && currentHex() !== openedWith) rememberColor(currentHex()); // a colour was picked
     root.hidden = true;
     target = null;
   }
@@ -424,5 +468,12 @@
   document.addEventListener("scroll", position, true); // a card scrolled: stay by the input
 
   // wheelSteps is shared with app.js (sliders), so the wheel feels the same everywhere.
-  window.ColorPicker = { open, close, attach, wheelSteps };
+  // setPaletteSource(fn): fn returns the colours the app uses (hex), most used first.
+  window.ColorPicker = {
+    open,
+    close,
+    attach,
+    wheelSteps,
+    setPaletteSource: (source) => { paletteSource = source; },
+  };
 })();

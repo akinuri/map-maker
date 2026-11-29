@@ -1955,6 +1955,18 @@ document.querySelectorAll('input[type="color"]').forEach((picker) => {
   });
 });
 
+// The colour picker's palette: the colours the map's shapes use (as shown: a stroke if on, an
+// area's fill if on), most used first.
+window.ColorPicker?.setPaletteSource(() => {
+  const counts = new Map();
+  const add = (color) => counts.set(color, (counts.get(color) ?? 0) + 1);
+  records.forEach((record) => {
+    if (record.kind !== "Area" || record.stroke) add(record.color);
+    if (record.kind === "Area" && record.fill) add(record.fillColor);
+  });
+  return [...counts.entries()].sort((a, b) => b[1] - a[1]).map(([color]) => color);
+});
+
 // Copy buttons next to the colour pickers: take the other colour (applied like picking it).
 function copyColor(from, to) {
   to.value = from.value;

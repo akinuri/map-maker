@@ -1327,13 +1327,6 @@ button svg .fill {
   text-transform: lowercase;
 }
 
-.cp-hint {
-  margin: -2px 0 0;
-  color: var(--muted);
-  font-size: 11px;
-  text-align: center;
-}
-
 /* --- Text on the map (Text tool): a marker whose icon is the text, centred on its point --- */
 .map-text-anchor {
   border: 0;
@@ -1372,4 +1365,33 @@ button svg .fill {
 
 .tool-icon-text::before {
   content: "T";
+}
+
+/* Colour picker palette: colours in use, then recent picks; the current one outlined. */
+.cp-palette {
+  display: grid;
+  grid-template-columns: repeat(8, 1fr);
+  gap: 5px;
+}
+
+.cp-swatch {
+  aspect-ratio: 1;
+  padding: 0;
+  border: 1px solid rgba(43, 45, 49, 0.2);
+  border-radius: 4px;
+}
+
+.cp-swatch:hover {
+  border-color: rgba(43, 45, 49, 0.5);
+}
+
+.cp-swatch.is-current {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+/* The palette sits at the bottom, set off from the picker's controls. */
+.cp-palette {
+  padding-top: 8px;
+  border-top: 1px solid var(--card-divider);
 }
