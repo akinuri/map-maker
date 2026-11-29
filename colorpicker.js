@@ -423,5 +423,6 @@
   window.addEventListener("resize", position);
   document.addEventListener("scroll", position, true); // a card scrolled: stay by the input
 
-  window.ColorPicker = { open, close, attach };
+  // wheelSteps is shared with app.js (sliders), so the wheel feels the same everywhere.
+  window.ColorPicker = { open, close, attach, wheelSteps };
 })();

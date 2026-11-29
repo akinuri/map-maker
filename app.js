@@ -1967,10 +1967,27 @@ elements.fillFromStroke.addEventListener("click", () => copyColor(elements.featu
 // Double-click a slider: back to its default (data-default), applied like a drag would be.
 document.querySelectorAll('input[type="range"][data-default]').forEach((slider) => {
   slider.addEventListener("dblclick", () => {
-    if (slider.disabled) return;
+    if (slider.matches(":disabled")) return; // also when its section (fieldset) is off
     slider.value = slider.dataset.default;
     slider.dispatchEvent(new Event("input", { bubbles: true }));
   });
+});
+
+// The wheel over a slider moves it a step per notch (Shift: 10), without clicking it first,
+// applied like a drag would be. Same notch handling as the colour picker.
+document.querySelectorAll('input[type="range"]').forEach((slider) => {
+  slider.addEventListener("wheel", (event) => {
+    if (slider.matches(":disabled")) return;
+    event.preventDefault(); // the slider, not the card, scrolls
+    const steps = window.ColorPicker?.wheelSteps(event) ?? -Math.sign(event.deltaY);
+    if (!steps) return;
+    const step = Number(slider.step) || 1;
+    const value = Number(slider.value) + steps * step * (event.shiftKey ? 10 : 1);
+    const clamped = Math.min(Number(slider.max), Math.max(Number(slider.min), value));
+    if (clamped === Number(slider.value)) return;
+    slider.value = String(clamped);
+    slider.dispatchEvent(new Event("input", { bubbles: true }));
+  }, { passive: false });
 });
 
 elements.mapOpacity.addEventListener("input", () => {

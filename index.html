@@ -142,12 +142,12 @@
             </label>
             <label>
               <span>Width</span>
-              <input id="feature-stroke-width" type="range" min="1" max="12" step="1" value="3" data-default="3" title="Double-click to reset" />
+              <input id="feature-stroke-width" type="range" min="1" max="12" step="1" value="3" data-default="3" title="Scroll to adjust, double-click to reset" />
               <output id="feature-stroke-width-value" for="feature-stroke-width">3 px</output>
             </label>
             <label>
               <span>Opacity</span>
-              <input id="feature-stroke-opacity" type="range" min="0" max="100" step="1" value="90" data-default="90" title="Double-click to reset" />
+              <input id="feature-stroke-opacity" type="range" min="0" max="100" step="1" value="90" data-default="90" title="Scroll to adjust, double-click to reset" />
               <output id="feature-stroke-opacity-value" for="feature-stroke-opacity">90%</output>
             </label>
           </fieldset>
@@ -164,7 +164,7 @@
             </label>
             <label>
               <span>Opacity</span>
-              <input id="feature-fill-opacity" type="range" min="0" max="100" step="1" value="18" data-default="18" title="Double-click to reset" />
+              <input id="feature-fill-opacity" type="range" min="0" max="100" step="1" value="18" data-default="18" title="Scroll to adjust, double-click to reset" />
               <output id="feature-fill-opacity-value" for="feature-fill-opacity">18%</output>
             </label>
           </fieldset>
@@ -175,7 +175,7 @@
             <label for="text-color"><span>Color</span><input id="text-color" type="color" value="#1f2328" title="Right-click to reset" /></label>
             <label>
               <span>Size</span>
-              <input id="text-size" type="range" min="8" max="48" step="1" value="16" data-default="16" title="Double-click to reset" />
+              <input id="text-size" type="range" min="8" max="48" step="1" value="16" data-default="16" title="Scroll to adjust, double-click to reset" />
               <output id="text-size-value" for="text-size">16 px</output>
             </label>
             <label class="check"><input id="text-bold" type="checkbox" checked /><span>Bold</span></label>
@@ -189,7 +189,7 @@
         <div class="card-body">
           <label>
             <span>Opacity</span>
-            <input id="map-opacity" type="range" min="0" max="100" step="5" value="100" data-default="100" title="Double-click to reset" />
+            <input id="map-opacity" type="range" min="0" max="100" step="5" value="100" data-default="100" title="Scroll to adjust, double-click to reset" />
             <output id="map-opacity-value" for="map-opacity">100%</output>
           </label>
         </div>
@@ -223,7 +223,7 @@
             <legend><label class="check"><input id="show-labels" type="checkbox" /><span>Names on map</span></label></legend>
             <label>
               <span>Size</span>
-              <input id="label-size" type="range" min="9" max="24" step="1" value="12" data-default="12" title="Double-click to reset" />
+              <input id="label-size" type="range" min="9" max="24" step="1" value="12" data-default="12" title="Scroll to adjust, double-click to reset" />
               <output id="label-size-value" for="label-size">12 px</output>
             </label>
             <label><span>Color</span><input id="label-color" type="color" value="#1f2328" title="Right-click to reset" /></label>
@@ -237,19 +237,19 @@
             <label for="default-color"><span>Stroke</span><input id="default-color" type="color" value="#5578e8" title="Also the colour of new points. Right-click to reset" /></label>
             <label>
               <span>Width</span>
-              <input id="default-stroke-width" type="range" min="1" max="12" step="1" value="3" data-default="3" title="Double-click to reset" />
+              <input id="default-stroke-width" type="range" min="1" max="12" step="1" value="3" data-default="3" title="Scroll to adjust, double-click to reset" />
               <output id="default-stroke-width-value" for="default-stroke-width">3 px</output>
             </label>
             <label>
               <span>Opacity</span>
-              <input id="default-stroke-opacity" type="range" min="0" max="100" step="1" value="90" data-default="90" title="Double-click to reset" />
+              <input id="default-stroke-opacity" type="range" min="0" max="100" step="1" value="90" data-default="90" title="Scroll to adjust, double-click to reset" />
               <output id="default-stroke-opacity-value" for="default-stroke-opacity">90%</output>
             </label>
             <label class="check"><input id="default-fill" type="checkbox" checked /><span>Fill areas</span></label>
             <label for="default-fill-color"><span>Fill</span><input id="default-fill-color" type="color" value="#5578e8" title="Right-click to reset" /></label>
             <label>
               <span>Opacity</span>
-              <input id="default-fill-opacity" type="range" min="0" max="100" step="1" value="18" data-default="18" title="Double-click to reset" />
+              <input id="default-fill-opacity" type="range" min="0" max="100" step="1" value="18" data-default="18" title="Scroll to adjust, double-click to reset" />
               <output id="default-fill-opacity-value" for="default-fill-opacity">18%</output>
             </label>
             <div class="button-row">
@@ -277,7 +277,7 @@
       <div class="help-body">
         <section>
           <h3>Using the map</h3>
-          <p>Draw with Point, Line or Area on the left, or place a Text and type it. Select a shape to rename or restyle it; use Move to drag shapes and Edit points to reshape them. Double-click a slider or right-click a colour to reset it.</p>
+          <p>Draw with Point, Line or Area on the left, or place a Text and type it. Select a shape to rename or restyle it; use Move to drag shapes and Edit points to reshape them. Scroll over a slider to adjust it (Shift: ×10); double-click a slider or right-click a colour to reset it.</p>
           <p>New shapes go into the highlighted layer; click a layer to pick it, double-click its name to rename it. Move a shape to another layer by dragging it there or with Layer in the Selected shape card. Hidden layers stay hidden on the map but keep their shapes.</p>
           <p>Changes are saved in this browser. GeoJSON export backs up shapes, not the background or map view; each shape's layer is saved as its <code>mapLayer</code> property. Import adds shapes to the current map, into the layer named by <code>mapLayer</code> (created if missing), else into the highlighted layer. Point, LineString, and Polygon geometries (including their Multi- forms, except MultiPoint) are supported; other features are skipped.</p>
         </section>
