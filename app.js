@@ -2904,7 +2904,7 @@ elements.importFile.addEventListener("change", async () => {
 
 elements.exportButton.addEventListener("click", exportGeoJSON);
 
-// Download screenshot: the map as shown (background, shapes, texts, labels, attribution) as a PNG,
+// Download screenshot: the map (background, shapes, texts, labels, attribution) as a PNG,
 // at the screen's pixel density. Not the floating panels (they aren't in the map), the zoom buttons
 // or the selection outlines. Uses html-to-image; tiles are loaded with CORS so they can be read.
 function screenshotFileName() {
@@ -2913,40 +2913,124 @@ function screenshotFileName() {
   return `map-${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}-${pad(now.getHours())}${pad(now.getMinutes())}.png`;
 }
 
-async function downloadScreenshot() {
+const SHOT_PADDING = 40; // px of map around the shapes
+const SHOT_MAX_SIDE = 8000; // px; past this the area is too large (tiles to load, canvas limits)
+const SHOT_MAX_PIXELS = 200e6; // canvas pixels (browsers' canvas area limit is around 268M)
+
+// The visible shapes' extent at the current zoom, in world pixels: paths (with half their stroke),
+// point markers, texts and name labels. null without visible shapes.
+function shapesPixelBounds() {
+  const zoom = map.getZoom();
+  const origin = map.getPixelBounds().min; // the view's top left, in world pixels
+  const box = map.getContainer().getBoundingClientRect();
+  const bounds = L.bounds([]);
+  // An element and what's inside it (a text's anchor has no size; its text overflows it).
+  const addElement = (el) => {
+    if (!el) return;
+    [el, ...el.querySelectorAll("*")].forEach((part) => {
+      const rect = part.getBoundingClientRect();
+      if (rect.width === 0 && rect.height === 0) return;
+      bounds.extend(origin.add([rect.left - box.left, rect.top - box.top]));
+      bounds.extend(origin.add([rect.right - box.left, rect.bottom - box.top]));
+    });
+  };
+  orderedShapes().forEach((record) => {
+    if (record.hidden || !containerVisible(record)) return;
+    if (record.layer instanceof L.Marker) {
+      addElement(record.layer.getElement());
+    } else {
+      const latLngBounds = record.layer.getBounds();
+      const half = record.stroke ? Math.ceil(record.strokeWidth / 2) : 0;
+      bounds.extend(map.project(latLngBounds.getNorthWest(), zoom).subtract([half, half]));
+      bounds.extend(map.project(latLngBounds.getSouthEast(), zoom).add([half, half]));
+    }
+    const label = record.layer.getTooltip(); // its name on the map, if shown
+    if (label?.isOpen()) addElement(label.getElement());
+  });
+  return bounds.isValid() ? bounds : null;
+}
+
+// Waits for the background's tiles (gaps in the picture otherwise), at most `timeout` ms.
+async function tilesLoaded(timeout) {
+  const tiles = basemaps[activeBasemap];
+  if (!basemapVisible || !tiles.isLoading()) return;
+  await new Promise((resolve) => {
+    tiles.once("load", resolve);
+    window.setTimeout(resolve, timeout);
+  });
+}
+
+// The map container as a PNG data URL, at the screen's pixel density (less if too large).
+async function captureMap() {
+  const size = map.getSize();
+  const density = Math.min(
+    window.devicePixelRatio || 1,
+    16000 / size.x,
+    16000 / size.y,
+    Math.sqrt(SHOT_MAX_PIXELS / (size.x * size.y)),
+  );
+  // Zoom buttons: hidden by .is-capturing, not left out: the copy keeps their corner's height, so
+  // without them the attribution would float up.
+  const leaveOut = ["selection-outline", "line-hit-area"];
+  return window.htmlToImage.toPng(map.getContainer(), {
+    pixelRatio: density,
+    filter: (node) => !leaveOut.some((name) => node.classList?.contains(name)),
+  });
+}
+
+// Download screenshot. Click: every visible shape at the current zoom, cropped to them with
+// SHOT_PADDING around, however much of it is on screen: the map container is enlarged (or shrunk)
+// to exactly that area for the capture, then put back with the view. Shift+click, or no visible
+// shapes: the map as shown.
+async function downloadScreenshot(event) {
   if (!window.htmlToImage) {
     showStatus(elements.fileStatus, "Screenshots are unavailable: a library couldn't load. Check your connection.", true);
     return;
   }
-  elements.screenshotButton.disabled = true;
-  try {
-    // Tiles still loading would be gaps in the picture: wait for them (at most a few seconds).
-    const tiles = basemaps[activeBasemap];
-    if (basemapVisible && tiles.isLoading()) {
-      await new Promise((resolve) => {
-        tiles.once("load", resolve);
-        window.setTimeout(resolve, 5000);
-      });
+  const shapes = event?.shiftKey ? null : shapesPixelBounds();
+  let area = null;
+  if (shapes) {
+    const min = shapes.min.subtract([SHOT_PADDING, SHOT_PADDING]).floor();
+    const max = shapes.max.add([SHOT_PADDING, SHOT_PADDING]).ceil();
+    area = L.bounds(min, max);
+    const size = area.getSize();
+    if (size.x > SHOT_MAX_SIDE || size.y > SHOT_MAX_SIDE) {
+      showStatus(elements.fileStatus, `The shapes span ${size.x} × ${size.y} px at this zoom, too large for a screenshot. Zoom out a little, or Shift+click for the view as shown.`, true);
+      return;
     }
+  }
+  elements.screenshotButton.disabled = true;
+  const container = map.getContainer();
+  const view = { center: map.getCenter(), zoom: map.getZoom() };
+  try {
+    if (area) {
+      showStatus(elements.fileStatus, "Taking the screenshot…");
+      const size = area.getSize();
+      Object.assign(container.style, { right: "auto", bottom: "auto", width: `${size.x}px`, height: `${size.y}px` });
+      map.invalidateSize({ pan: false });
+      map.setView(map.unproject(area.getCenter(), view.zoom), view.zoom, { animate: false });
+      await new Promise((resolve) => window.requestAnimationFrame(() => window.requestAnimationFrame(resolve)));
+    }
+    await tilesLoaded(area ? 15000 : 5000);
     document.body.classList.add("is-capturing"); // no outlines on selected points / texts, tiles fully shown
     // Map hidden: no tiles in the picture, so no attribution either (only your drawing).
     document.body.classList.toggle("is-capturing-without-map", !basemapVisible);
-    // Zoom buttons: hidden by .is-capturing, not left out: the copy keeps their corner's height, so
-    // without them the attribution would float up.
-    const leaveOut = ["selection-outline", "line-hit-area"];
-    const dataUrl = await window.htmlToImage.toPng(map.getContainer(), {
-      pixelRatio: window.devicePixelRatio || 1,
-      filter: (node) => !leaveOut.some((name) => node.classList?.contains(name)),
-    });
+    const dataUrl = await captureMap();
     const link = document.createElement("a");
     link.href = dataUrl;
     link.download = screenshotFileName();
     link.click();
+    if (area) showStatus(elements.fileStatus, "Screenshot of all shapes saved. Shift+click for the view as shown.");
   } catch (error) {
     console.error("Could not take the screenshot.", error);
     showStatus(elements.fileStatus, "Could not take the screenshot. Try again once the map has finished loading.", true);
   } finally {
     document.body.classList.remove("is-capturing", "is-capturing-without-map");
+    if (area) {
+      ["right", "bottom", "width", "height"].forEach((name) => container.style.removeProperty(name));
+      map.invalidateSize({ pan: false });
+      map.setView(view.center, view.zoom, { animate: false });
+    }
     elements.screenshotButton.disabled = false;
   }
 }

@@ -17,7 +17,7 @@ A simple map drawing tool that runs in the browser. Draw points, lines and areas
 - **Find a place** by name or by `lat, lon`, or jump to your own location.
 - **Focus** (F) zooms to the selected shape, or to all shapes.
 - **Undo / redo** (Ctrl+Z, Ctrl+Shift+Z) for shape and layer edits.
-- **Screenshot**: download the map as shown as a PNG (camera button).
+- **Screenshot** (camera button): a PNG of all your shapes at the current zoom, cropped to them with a margin, even when they don't fit on screen. Shift+click for the map as shown.
 - **Export and import the whole map** in one file: shapes, layers, settings and the view. The file is GeoJSON, so other tools can read its shapes (styles use the common [simplestyle](https://github.com/mapbox/simplestyle-spec) properties, and each shape's layer is saved as `mapLayer`). Importing other GeoJSON adds its shapes to your map.
 
 ## Your data
