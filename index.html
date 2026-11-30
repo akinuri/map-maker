@@ -138,7 +138,20 @@
         <div class="card-body">
           <label id="feature-name-row" class="multiline"><span id="feature-name-label">Name</span><textarea id="feature-name" rows="1" maxlength="200"></textarea></label>
           <label id="feature-label-row" class="check" title="Shown when Settings: Show names on map is on"><input id="feature-label" type="checkbox" checked /><span>Name on map</span></label>
-          <label><span>Layer</span><select id="feature-layer"></select></label>
+          <label id="feature-layer-row"><span>Layer</span><select id="feature-layer"></select></label>
+          <label id="feature-style-row" title="A named style from the Styles card: editing the style restyles every shape using it"><span>Style</span><select id="feature-style"></select></label>
+          <!-- Shown when a shape's own settings differ from its style. -->
+          <div id="style-modified" class="style-modified" hidden>
+            <span id="style-modified-text">Differs from its style</span>
+            <div class="button-row">
+              <button id="update-style-button" type="button" class="small-button" title="Make the style match this shape (every shape using it changes)">Update style</button>
+              <button id="reset-style-button" type="button" class="small-button" title="Back to the style's settings">Reset</button>
+            </div>
+          </div>
+          <!-- When a named style is being edited (its row in the Styles card is selected). -->
+          <div id="style-shapes-row" class="button-row" hidden>
+            <button id="select-style-shapes" type="button" class="small-button" title="Select the shapes using this style">Select its shapes</button>
+          </div>
           <!-- Size / length / location, filled by updateMeasurements() in app.js. -->
           <dl id="feature-measurements" class="measurements"></dl>
           <label id="point-color-row"><span>Color</span><input id="feature-point-color" type="color" value="#5578e8" title="Right-click to reset" /></label>
@@ -230,6 +243,17 @@
         <div id="base-layers" class="base-layers"></div>
       </details>
 
+      <!-- Named styles (Road, Building…): shapes link to one; editing it restyles them all. -->
+      <details class="card" data-card="styles" open>
+        <summary>
+          <span>Styles</span>
+          <button id="add-style-button" type="button" class="card-action" aria-label="New style from the selected shape" title="New style from the selected shape (the selected shapes use it)" disabled>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
+          </button>
+        </summary>
+        <div id="style-list" class="feature-list style-list"></div>
+      </details>
+
       <!-- Map-wide display settings: last in the card stack. -->
       <details class="card" data-card="settings" open>
         <summary><span>Settings</span></summary>
@@ -293,7 +317,7 @@
       <div class="help-body">
         <section>
           <h3>Using the map</h3>
-          <p>Draw with Point, Line or Area on the left, or place a Text and type it. Select a shape to rename or restyle it; use Move to drag shapes and Edit points to reshape them. Ctrl+click (or Shift+click) on the map or in the list selects several shapes; the card then edits what they share, each setting only where you change it. Copy a shape's style (brush button, Ctrl+Alt+C) and paste it onto any number of selected shapes (Ctrl+Alt+V). Scroll over a slider to adjust it (Shift: ×10); double-click a slider or right-click a colour to reset it.</p>
+          <p>Draw with Point, Line or Area on the left, or place a Text and type it. Select a shape to rename or restyle it; use Move to drag shapes and Edit points to reshape them. Ctrl+click (or Shift+click) on the map or in the list selects several shapes; the card then edits what they share, each setting only where you change it. Copy a shape's style (brush button, Ctrl+Alt+C) and paste it onto any number of selected shapes (Ctrl+Alt+V). To reuse a style by name (Road, Building…), select a shape and press + in the Styles card; give it to other shapes with Style in the Selected shape card. Shapes using a style change with it: click the style in the Styles card to edit it, or restyle one shape, then Update style. Scroll over a slider to adjust it (Shift: ×10); double-click a slider or right-click a colour to reset it.</p>
           <p>New shapes go into the highlighted layer; click a layer to pick it, double-click its name to rename it. Move a shape to another layer by dragging it there or with Layer in the Selected shape card. Hidden layers stay hidden on the map but keep their shapes.</p>
           <p>Changes are saved in this browser. Export saves the whole map in one file: shapes, layers, settings and the view. Importing that file opens the map again (replacing the current one, after asking). It is GeoJSON, so other tools can read its shapes.</p>
           <p>Importing other GeoJSON adds its shapes to the current map, into the layer named by their <code>mapLayer</code> property (created if missing), else into the highlighted layer. Point, LineString, and Polygon geometries (including their Multi- forms, except MultiPoint) are supported; other features are skipped.</p>

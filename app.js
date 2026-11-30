@@ -73,6 +73,7 @@ let selectedId = null; // the shape last clicked: the card shows its values
 let selectedIds = new Set(); // every selected shape (Ctrl / Shift+click adds), selectedId included
 let activeLayerId = null; // new shapes are drawn into this layer
 let renamingLayerId = null;
+let renamingStyleId = null;
 let draggedFeatureId = null;
 let interactionMode = "select";
 let placingText = false; // the Text tool: the next map click places a text
@@ -85,6 +86,7 @@ const LABEL_DEFAULTS = { size: 12, color: "#1f2328", bold: true, halo: true };
 let labelStyle = { ...LABEL_DEFAULTS };
 let backgroundColor = DEFAULT_BACKGROUND;
 let baseSelection = null; // "map" / "background" when that row is selected (exclusive with a shape)
+let selectedStyleId = null; // the named style being edited (its row selected; exclusive with the others)
 let featureNumber = 0;
 let saveTimer;
 let restoreFailed = false;
@@ -131,6 +133,17 @@ const elements = {
   strokeFromFill: document.getElementById("stroke-from-fill"),
   fillFromStroke: document.getElementById("fill-from-stroke"),
   featureLayer: document.getElementById("feature-layer"),
+  featureStyle: document.getElementById("feature-style"),
+  styleModified: document.getElementById("style-modified"),
+  styleModifiedText: document.getElementById("style-modified-text"),
+  updateStyleButton: document.getElementById("update-style-button"),
+  resetStyleButton: document.getElementById("reset-style-button"),
+  styleList: document.getElementById("style-list"),
+  featureLayerRow: document.getElementById("feature-layer-row"),
+  featureStyleRow: document.getElementById("feature-style-row"),
+  styleShapesRow: document.getElementById("style-shapes-row"),
+  selectStyleShapesButton: document.getElementById("select-style-shapes"),
+  addStyleButton: document.getElementById("add-style-button"),
   mapProperties: document.getElementById("map-properties"),
   mapOpacity: document.getElementById("map-opacity"),
   mapOpacityValue: document.getElementById("map-opacity-value"),
@@ -791,9 +804,293 @@ function updateFeatureProperties(record) {
       id: record.id,
       name: record.name,
       ...styleProperties(record),
+      ...(record.styleId ? { mapStyle: record.styleId } : {}), // its named style (see Named styles)
       kind: record.kind,
     },
   };
+}
+
+// --- Named styles ---
+// A named style (Road, Building…) is a full stroke and fill style under a name, for any kind of
+// shape. Shapes link to it (record.styleId, saved as mapStyle): linking applies it, and changing the
+// style restyles every shape using it. Each kind takes what it has: an area stroke and fill, a line
+// the stroke, a point or text the stroke colour. A shape's own changes keep the link; the card then
+// shows it differs (Update style / Reset). Saved with the map, undoable.
+// In memory a style has kind "Area" so the style controls and pasteStyleOnto treat it as a full
+// style; it isn't saved (stylesState).
+const STYLE_FIELDS = ["color", "fillColor", "strokeWidth", "strokeOpacity", "fillOpacity", "stroke", "fill", "textSize", "bold", "halo"];
+const NAMED_STYLE_FIELDS = ["color", "strokeWidth", "strokeOpacity", "stroke", "fillColor", "fillOpacity", "fill"];
+let namedStyles = []; // { id, name, kind: "Area", ...NAMED_STYLE_FIELDS }, in list order
+let lastStyleClick = { id: null, time: 0 }; // for double-click rename in the Styles card
+
+// A shape's style, as copy style and named styles keep it.
+function styleOf(record) {
+  return { kind: record.kind, ...Object.fromEntries(STYLE_FIELDS.map((key) => [key, record[key]])) };
+}
+
+function findStyle(id) {
+  return namedStyles.find((style) => style.id === id);
+}
+
+function readNamedStyles(saved) {
+  if (!Array.isArray(saved)) return [];
+  const styles = [];
+  saved.forEach((style) => {
+    if (typeof style?.id !== "string" || typeof style.name !== "string") return;
+    if (styles.some((other) => other.id === style.id)) return;
+    const read = {
+      id: style.id,
+      name: style.name.trim().slice(0, 40) || "Style",
+      kind: "Area",
+      color: isValidColor(style.color) ? style.color : BUILTIN_STYLE.color,
+      fillColor: isValidColor(style.fillColor) ? style.fillColor : BUILTIN_STYLE.fillColor,
+      strokeWidth: clampNumber(style.strokeWidth, 1, 12, BUILTIN_STYLE.strokeWidth),
+      strokeOpacity: clampNumber(style.strokeOpacity, 0, 1, BUILTIN_STYLE.strokeOpacity),
+      fillOpacity: clampNumber(style.fillOpacity, 0, 1, BUILTIN_STYLE.fillOpacity),
+      stroke: style.stroke !== false,
+      fill: style.fill !== false,
+    };
+    if (!read.stroke && !read.fill) read.stroke = true; // never invisible
+    styles.push(read);
+  });
+  return styles;
+}
+
+// The styles as saved (without the in-memory kind).
+function stylesState() {
+  return namedStyles.map((style) => ({
+    id: style.id,
+    name: style.name,
+    ...Object.fromEntries(NAMED_STYLE_FIELDS.map((key) => [key, style[key]])),
+  }));
+}
+
+// Whether a shape looks as its style would make it (what applying the style would change).
+function matchesStyle(record, style) {
+  const applied = { ...record };
+  pasteStyleOnto(applied, style);
+  return STYLE_FIELDS.every((key) => applied[key] === record[key]);
+}
+
+function nextStyleName() {
+  const numbers = namedStyles.map((style) => Number(style.name.match(/^Style (\d+)$/)?.[1]) || 0);
+  return `Style ${Math.max(0, ...numbers) + 1}`;
+}
+
+// After a style changed (`before`: its settings before): the shapes using it take the settings that
+// changed, as their kind has them. Their other settings stay, including their own changes.
+function restyleShapes(style, before) {
+  const changed = NAMED_STYLE_FIELDS.filter((key) => before[key] !== style[key]);
+  if (changed.length === 0) return;
+  records.forEach((record) => {
+    if (record.styleId !== style.id) return;
+    const applied = { ...record };
+    pasteStyleOnto(applied, style);
+    changed.forEach((key) => { record[key] = applied[key]; });
+    if (isArea(record) && !record.stroke && !record.fill) record.stroke = true; // never invisible
+    applyStyle(record);
+    updateFeatureProperties(record);
+  });
+}
+
+// New style from the last clicked shape (what it has; the rest from the New shapes style);
+// every selected shape uses it. Named right away.
+function addStyle() {
+  const record = records.get(selectedId);
+  if (!record) return;
+  const style = { id: createId(), name: nextStyleName(), kind: "Area", ...readDefaultStyle(defaultStyle), stroke: true };
+  pasteStyleOnto(style, styleOf(record));
+  namedStyles.push(style);
+  renamingStyleId = style.id;
+  applyToSelection((other) => {
+    other.styleId = style.id;
+    pasteStyleOnto(other, style);
+  }); // renders and saves
+}
+
+// Links the selected shapes to a style (applying it), or unlinks them (null: they keep their look).
+function setSelectionStyle(styleId) {
+  const style = findStyle(styleId);
+  applyToSelection((record) => {
+    record.styleId = style ? style.id : null;
+    if (style) pasteStyleOnto(record, style);
+  });
+}
+
+// Update style: the style takes the shape's settings (what its kind has; e.g. a line leaves the
+// fill as it is); the other shapes using it take what changed.
+function updateStyleFrom(record) {
+  const style = findStyle(record.styleId);
+  if (!style) return;
+  const before = { ...style };
+  pasteStyleOnto(style, styleOf(record));
+  restyleShapes(style, before);
+  renderFeatureList();
+  saveProject();
+}
+
+// Reset: the selected shapes go back to their styles.
+function resetToStyle() {
+  applyToSelection((record) => {
+    const style = findStyle(record.styleId);
+    if (!style) return false;
+    pasteStyleOnto(record, style);
+    return undefined;
+  });
+}
+
+// Deleting a style unlinks its shapes; they keep their look.
+function deleteStyle(id) {
+  namedStyles = namedStyles.filter((style) => style.id !== id);
+  if (selectedStyleId === id) selectedStyleId = null;
+  records.forEach((record) => {
+    if (record.styleId !== id) return;
+    record.styleId = null;
+    updateFeatureProperties(record);
+  });
+  renderFeatureList();
+  saveProject();
+}
+
+function finishStyleRename(style, input, cancel) {
+  if (renamingStyleId !== style.id) return;
+  renamingStyleId = null;
+  if (!cancel) style.name = input.value.trim().slice(0, 40) || style.name;
+  renderFeatureList();
+  saveProject();
+}
+
+// Click a style: edit it. The Selected shape card shows its name and settings; every change
+// restyles the shapes using it (see applyToSelection).
+function selectStyle(id) {
+  selectFeature(null);
+  selectedStyleId = findStyle(id) ? id : null;
+  renderFeatureList();
+}
+
+// Select its shapes (button in the style's card): the shown ones using it.
+function selectStyleShapes(id) {
+  const shapes = orderedShapes().filter((record) => record.styleId === id && !record.hidden && containerVisible(record));
+  selectFeature(null);
+  shapes.forEach((record) => selectedIds.add(record.id));
+  selectedId = shapes.at(-1)?.id ?? null;
+  syncSelectionClasses();
+  renderFeatureList();
+}
+
+// Changes a control's tooltip text (the card's header buttons serve shapes and styles).
+function setTip(el, text) {
+  el.setAttribute("aria-label", text.replace(/\s*\([^()]*\)$/, ""));
+  if (el._tippy) {
+    el._tipText = text;
+    el._tippy.setContent(tooltipContent(text));
+  } else {
+    el.title = text;
+  }
+}
+
+
+function renderStyleItem(style, used) {
+  const row = document.createElement("div");
+  row.className = "layer style-item";
+  row.classList.toggle("is-selected", style.id === selectedStyleId);
+  row.classList.toggle("is-used", used.has(style.id));
+  const inner = document.createElement("div");
+  inner.className = "layer-row";
+  inner.title = "Click to edit the style, double-click the name to rename";
+  // A double-click is detected by hand: the first click re-renders the list (it selects shapes),
+  // so the second click lands on a new row and the browser's dblclick never fires.
+  inner.addEventListener("click", (event) => {
+    const now = performance.now();
+    const onName = event.target.classList?.contains("layer-name");
+    if (onName && lastStyleClick.id === style.id && now - lastStyleClick.time < 500) {
+      lastStyleClick = { id: null, time: 0 };
+      renamingStyleId = style.id;
+      renderFeatureList();
+      return;
+    }
+    lastStyleClick = { id: style.id, time: now };
+    selectStyle(style.id);
+  });
+
+  const icon = document.createElement("span");
+  icon.className = "layer-icon";
+  const swatch = document.createElement("span");
+  swatch.className = "style-swatch";
+  if (style.stroke) swatch.style.borderColor = style.color;
+  if (style.fill) swatch.style.background = `color-mix(in srgb, ${style.fillColor} ${Math.round(style.fillOpacity * 100)}%, transparent)`;
+  icon.append(swatch);
+
+  let name;
+  if (renamingStyleId === style.id) {
+    name = document.createElement("input");
+    name.className = "layer-name-input";
+    name.type = "text";
+    name.maxLength = 40;
+    name.value = style.name;
+    name.setAttribute("aria-label", "Style name");
+    name.addEventListener("click", (event) => event.stopPropagation());
+    name.addEventListener("keydown", (event) => {
+      if (event.key === "Enter") finishStyleRename(style, name, false);
+      if (event.key === "Escape") finishStyleRename(style, name, true);
+    });
+    name.addEventListener("blur", () => finishStyleRename(style, name, false));
+  } else {
+    name = document.createElement("span");
+    name.className = "layer-name";
+    name.textContent = style.name;
+  }
+
+  const count = document.createElement("span");
+  count.className = "count";
+  count.textContent = String([...records.values()].filter((record) => record.styleId === style.id).length);
+
+  const remove = iconButton("layer-action danger", "Delete style (its shapes keep their look)", ICONS.trash, () => deleteStyle(style.id));
+  inner.append(icon, name, count, remove);
+  row.append(inner);
+  return row;
+}
+
+function renderStyleList() {
+  elements.styleList.querySelectorAll("*").forEach((el) => el._tippy?.destroy());
+  const used = new Set(selectedRecords().map((record) => record.styleId).filter(Boolean));
+  elements.styleList.replaceChildren(...namedStyles.map((style) => renderStyleItem(style, used)));
+  if (namedStyles.length === 0) {
+    const empty = document.createElement("div");
+    empty.className = "empty-state";
+    empty.innerHTML = "<span>Select a shape and press + to save its style under a name (e.g. Road). Shapes using a style change with it.</span>";
+    elements.styleList.append(empty);
+  }
+  initTooltips(elements.styleList);
+  const input = elements.styleList.querySelector(".layer-name-input");
+  if (input) {
+    input.focus();
+    input.select();
+  }
+}
+
+// The Style dropdown and the "differs" row.
+function updateStyleControls(record, chosen) {
+  const styleIds = new Set(chosen.map((other) => other.styleId ?? ""));
+  elements.featureStyle.replaceChildren(
+    ...(styleIds.size > 1 ? [new Option("Mixed", "__mixed")] : []),
+    new Option("None", ""),
+    ...namedStyles.map((style) => new Option(style.name, style.id)),
+  );
+  elements.featureStyle.value = styleIds.size > 1 ? "__mixed" : record.styleId ?? "";
+  if (styleIds.size > 1) elements.featureStyle.options[0].disabled = true;
+
+  const differing = chosen.filter((other) => {
+    const style = findStyle(other.styleId);
+    return style && !matchesStyle(other, style);
+  });
+  elements.styleModified.hidden = differing.length === 0;
+  if (differing.length === 0) return;
+  const single = chosen.length === 1;
+  elements.styleModifiedText.textContent = single
+    ? `Differs from "${findStyle(record.styleId).name}"`
+    : `${differing.length} of ${chosen.length} differ from their style`;
+  elements.updateStyleButton.hidden = !single; // a style is updated from one shape
 }
 
 function setStatus(message) {
@@ -939,6 +1236,7 @@ function projectState() {
     zoom: map.getZoom(),
     layers: userLayers.map(({ id, name, visible, collapsed }) => ({ id, name, visible, collapsed })),
     root: rootOrder,
+    styles: stylesState(),
     activeLayer: activeLayerId,
     features: getGeoJSON(true),
   };
@@ -982,6 +1280,7 @@ function modelSnapshot() {
   return JSON.stringify({
     layers: userLayers.map(({ id, name, visible }) => ({ id, name, visible })),
     root: rootOrder,
+    styles: stylesState(),
     features: getGeoJSON(true),
   });
 }
@@ -1045,7 +1344,7 @@ const redo = () => stepHistory(1);
 function restoreSnapshot(json) {
   const state = JSON.parse(json);
   const collapsed = new Map(userLayers.map((userLayer) => [userLayer.id, userLayer.collapsed]));
-  loadShapes(state.layers, state.features, state.root, activeLayerId);
+  loadShapes(state.layers, state.features, state.root, activeLayerId, state.styles);
   userLayers.forEach((userLayer) => { userLayer.collapsed = collapsed.get(userLayer.id) ?? false; });
   pruneSelection(); // the selected shapes that still exist stay selected
   syncSelectionClasses();
@@ -1600,6 +1899,7 @@ function renderFeatureList() {
   }
   // Map and Background: last (drawn below everything), outside the scrolling list so they always show.
   elements.baseLayers.replaceChildren(...renderBaseLayers());
+  renderStyleList();
 
   applyDrawOrder(); // the map follows the list
   applyLabels();
@@ -1626,9 +1926,36 @@ function updateProperties() {
   const chosen = selectedRecords();
   const multiple = chosen.length > 1;
   elements.defaultFromSelected.disabled = !record; // Settings: New shapes, Copy selected
-  elements.copyStyleButton.disabled = chosen.length !== 1; // copy from one shape
-  elements.pasteStyleButton.disabled = !copiedStyle || chosen.length === 0;
-  elements.properties.hidden = !record;
+  const style = findStyle(selectedStyleId);
+  elements.copyStyleButton.disabled = !style && chosen.length !== 1; // one shape (or the style)
+  elements.pasteStyleButton.disabled = !copiedStyle || (!style && chosen.length === 0);
+  elements.addStyleButton.disabled = !record; // Styles card: New style from the selected shape
+  elements.properties.hidden = !record && !style;
+  // The card edits shapes, or a named style: its name and style settings.
+  elements.featureLayerRow.hidden = Boolean(style);
+  elements.featureStyleRow.hidden = Boolean(style);
+  elements.styleShapesRow.hidden = !style;
+  setTip(elements.deleteFeatureButton, style ? "Delete style: its shapes keep their look (Del)" : "Delete shape (Del)");
+  setTip(elements.pasteStyleButton, style ? "Paste style onto this style (Ctrl+Alt+V)" : "Paste style onto the selected shapes (Ctrl+Alt+V)");
+  if (style) {
+    elements.selectionTitle.textContent = "Style";
+    elements.featureNameRow.hidden = false;
+    elements.featureMeasurements.hidden = true;
+    elements.styleModified.hidden = true;
+    elements.featureName.maxLength = 40;
+    if (document.activeElement !== elements.featureName) {
+      elements.featureName.value = style.name;
+      fitNameField();
+    }
+    updateStyleInputs(style);
+    elements.featureNameLabel.textContent = "Name";
+    elements.featureLabelRow.hidden = true; // names on the map are per shape
+    const using = [...records.values()].filter((other) => other.styleId === style.id).length;
+    elements.selectStyleShapesButton.textContent = `Select its shapes (${using})`;
+    elements.selectStyleShapesButton.disabled = using === 0;
+    return;
+  }
+  elements.featureName.maxLength = 200;
   if (!record) return;
   // Several shapes: their shared settings; the name and measurements are per shape.
   elements.selectionTitle.textContent = multiple ? `${chosen.length} shapes` : "Selected shape";
@@ -1651,6 +1978,7 @@ function updateProperties() {
   );
   elements.featureLayer.value = layerIds.size > 1 ? "__mixed" : record.layerId ?? "";
   if (layerIds.size > 1) elements.featureLayer.options[0].disabled = true; // shown, not pickable
+  updateStyleControls(record, chosen);
 }
 
 // Map padding that keeps framed shapes clear of the floating bars and cards.
@@ -1741,7 +2069,8 @@ function selectionMode(event) {
 
 // `mode` "replace": just this shape (null: nothing); "toggle": add it, or take it out if selected.
 function selectFeature(id, moveToFeature = false, mode = "replace") {
-  baseSelection = null; // one selection at a time: shapes, or the Map / Background row
+  baseSelection = null; // one selection at a time: shapes, the Map / Background row, or a style
+  selectedStyleId = null;
   if (mode === "toggle" && records.has(id)) {
     if (selectedIds.has(id)) {
       deselect(id);
@@ -1773,7 +2102,7 @@ function selectFeature(id, moveToFeature = false, mode = "replace") {
 // don't have: the built-in style for saved shapes, the New shapes default for drawn / imported ones.
 function addFeature(layer, properties = {}, layerId = undefined, styleBase = BUILTIN_STYLE) {
   // Layer, visibility and style live on the record, not in the stored properties.
-  const { layerId: _savedLayerId, mapLayer: _layerName, mapHidden, ...rest } = properties;
+  const { layerId: _savedLayerId, mapLayer: _layerName, mapHidden, mapStyle, ...rest } = properties;
   // id / name / kind are record fields too; written back by updateFeatureProperties.
   const ownProperties = Object.fromEntries(Object.entries(rest)
     .filter(([key]) => !STYLE_KEYS.includes(key) && !["id", "name", "kind"].includes(key)));
@@ -1790,7 +2119,8 @@ function addFeature(layer, properties = {}, layerId = undefined, styleBase = BUI
 
   featureNumber = Math.max(featureNumber, Number(name.match(/\d+$/)?.[0]) || 0);
   const label = properties.mapLabel !== false;
-  const record = { id, kind, ...style, label, name, layer, layerId: userLayer?.id ?? null, hidden, properties: ownProperties };
+  const styleId = findStyle(mapStyle) ? mapStyle : null; // its named style, if this map has it
+  const record = { id, kind, ...style, label, name, layer, layerId: userLayer?.id ?? null, hidden, styleId, properties: ownProperties };
   records.set(id, record);
   if (!userLayer) rootOrder.push({ kind: "shape", id });
   updateFeatureProperties(record);
@@ -1847,10 +2177,13 @@ function resetLayers(savedLayers = []) {
   if (userLayers.length === 0) createLayer("Layer 1");
 }
 
-// Replaces all layers and shapes (used for loading the map and for undo / redo). `root` is the
-// saved top-level order; anything it misses keeps its place after.
-function loadShapes(layers, features, root, activeId) {
+// Replaces all layers, named styles and shapes (used for loading the map and for undo / redo).
+// `root` is the saved top-level order; anything it misses keeps its place after.
+function loadShapes(layers, features, root, activeId, styles) {
   records.clear();
+  namedStyles = readNamedStyles(styles); // before the shapes, which link to them
+  if (!findStyle(renamingStyleId)) renamingStyleId = null;
+  if (!findStyle(selectedStyleId)) selectedStyleId = null;
   featureNumber = 0;
   resetLayers(layers);
   setActiveLayer(findLayer(activeId)?.id ?? userLayers[0].id);
@@ -1913,7 +2246,7 @@ function loadProject(project) {
 
   selectedId = null;
   selectedIds = new Set();
-  loadShapes(project.layers, project.features, project.root, project.activeLayer);
+  loadShapes(project.layers, project.features, project.root, project.activeLayer, project.styles);
   applySettings(project);
 
   if (
@@ -2177,6 +2510,13 @@ function fitNameField() {
 // Names can have several lines (Enter); they show as lines in labels, run together in the list.
 elements.featureName.addEventListener("input", () => {
   fitNameField();
+  const style = findStyle(selectedStyleId);
+  if (style) { // a style's name: one line
+    style.name = elements.featureName.value.replace(/\s+/g, " ").trim().slice(0, 40) || style.name;
+    renderFeatureList();
+    saveProject();
+    return;
+  }
   const record = records.get(selectedId);
   if (!record) return;
   record.name = elements.featureName.value.trim() || record.kind;
@@ -2189,6 +2529,15 @@ elements.featureName.addEventListener("input", () => {
 // Applies one changed control to every selected shape it's for: only that setting, so the
 // shapes' other settings stay their own.
 function applyToSelection(change) {
+  // Editing a named style: the change goes to the style, and every shape using it follows.
+  const style = findStyle(selectedStyleId);
+  if (style) {
+    const before = { ...style };
+    if (change(style) !== false) restyleShapes(style, before);
+    renderFeatureList();
+    saveProject();
+    return;
+  }
   const chosen = selectedRecords();
   if (chosen.length === 0) return;
   chosen.forEach((record) => {
@@ -2371,7 +2720,7 @@ elements.addLayerButton.addEventListener("click", (event) => {
 });
 
 elements.featureName.addEventListener("blur", () => {
-  const record = records.get(selectedId);
+  const record = records.get(selectedId) ?? findStyle(selectedStyleId);
   if (record) elements.featureName.value = record.name;
 });
 
@@ -2403,21 +2752,10 @@ Object.entries(STYLE_CONTROLS).forEach(([key, change]) => {
 let copiedStyle = null;
 
 function copyStyle() {
-  const record = records.get(selectedId);
-  if (!record || selectedIds.size !== 1) return; // one shape to copy from
-  copiedStyle = {
-    kind: record.kind,
-    color: record.color,
-    fillColor: record.fillColor,
-    strokeWidth: record.strokeWidth,
-    strokeOpacity: record.strokeOpacity,
-    fillOpacity: record.fillOpacity,
-    stroke: record.stroke,
-    fill: record.fill,
-    textSize: record.textSize,
-    bold: record.bold,
-    halo: record.halo,
-  };
+  // From one shape, or from the style being edited.
+  const record = findStyle(selectedStyleId) ?? (selectedIds.size === 1 ? records.get(selectedId) : null);
+  if (!record) return;
+  copiedStyle = styleOf(record);
   showStatus(elements.fileStatus, `Style copied from "${record.name.split("\n")[0]}". Select shapes and paste it.`);
   updateProperties(); // enables Paste
 }
@@ -2450,9 +2788,28 @@ function pasteStyle() {
 elements.copyStyleButton.addEventListener("click", copyStyle);
 elements.pasteStyleButton.addEventListener("click", pasteStyle);
 
-elements.deleteFeatureButton.addEventListener("click", () => {
-  removeFeatures([...selectedIds]);
+// Named styles: the Style dropdown links / unlinks the selected shapes; New style is in the
+// Styles card's header (a <summary>: don't fold the card).
+elements.featureStyle.addEventListener("change", () => {
+  if (elements.featureStyle.value !== "__mixed") setSelectionStyle(elements.featureStyle.value || null);
 });
+elements.updateStyleButton.addEventListener("click", () => {
+  const record = records.get(selectedId);
+  if (record) updateStyleFrom(record);
+});
+elements.resetStyleButton.addEventListener("click", resetToStyle);
+elements.addStyleButton.addEventListener("click", (event) => {
+  event.preventDefault();
+  event.stopPropagation();
+  addStyle();
+});
+
+elements.deleteFeatureButton.addEventListener("click", () => {
+  if (selectedStyleId) deleteStyle(selectedStyleId);
+  else removeFeatures([...selectedIds]);
+});
+
+elements.selectStyleShapesButton.addEventListener("click", () => selectStyleShapes(selectedStyleId));
 
 // Picking a background also shows the map if it was hidden.
 elements.streetsButton.addEventListener("click", () => {
@@ -2617,13 +2974,16 @@ function clearMap() {
   const settingsChanged = JSON.stringify(before) !== JSON.stringify(DEFAULT_SETTINGS); // same key order
   const viewChanged = viewBefore.zoom !== DEFAULT_VIEW.zoom ||
     map.latLngToContainerPoint(DEFAULT_VIEW.center).distanceTo(map.latLngToContainerPoint(center)) > 1;
-  if (records.size === 0 && userLayers.length === 1 && !settingsChanged && !viewChanged) return; // already a clean slate
+  if (records.size === 0 && userLayers.length === 1 && namedStyles.length === 0 && !settingsChanged && !viewChanged) return; // already a clean slate
   if (historyPending) captureHistory(); // an edit waiting to be recorded stays its own step
   selectedId = null;
   selectedIds = new Set();
   renamingLayerId = null;
+  renamingStyleId = null;
+  selectedStyleId = null;
   baseSelection = null;
   records.clear();
+  namedStyles = [];
   resetLayers();
   setActiveLayer(userLayers[0].id);
   applySettings(DEFAULT_SETTINGS); // renders and saves
@@ -2668,7 +3028,9 @@ document.addEventListener("keydown", (event) => {
     return;
   }
 
-  if ((event.key === "Delete" || event.key === "Backspace") && selectedIds.size > 0) {
+  if ((event.key === "Delete" || event.key === "Backspace") && selectedStyleId) {
+    deleteStyle(selectedStyleId);
+  } else if ((event.key === "Delete" || event.key === "Backspace") && selectedIds.size > 0) {
     removeFeatures([...selectedIds]);
   }
 

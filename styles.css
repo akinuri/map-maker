@@ -696,6 +696,40 @@ button svg .fill {
   transform: rotate(-45deg);
 }
 
+/* Styles card: a shorter list; a style used by the selection is highlighted. */
+.style-list {
+  max-height: 25vh;
+}
+
+/* A style's icon: its stroke as the border, its fill inside. */
+.style-swatch {
+  width: 14px;
+  height: 14px;
+  border: 2px solid transparent;
+  border-radius: 4px;
+}
+
+/* The style being edited; a lighter tint for the styles the selected shapes use. */
+.style-item.is-selected > .layer-row {
+  background: rgba(42, 109, 244, 0.12);
+}
+
+.style-item.is-used > .layer-row {
+  background: rgba(42, 109, 244, 0.06);
+}
+
+/* Selected shape card: the shape's settings differ from its named style. */
+.panel .style-modified {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 6px 8px;
+  border-radius: 7px;
+  background: rgba(42, 109, 244, 0.07);
+  color: var(--muted);
+  font-size: 12.5px;
+}
+
 /* Map and Background rows: under the scrolling list, always shown, set off by a divider. */
 .base-layers {
   display: flex;
