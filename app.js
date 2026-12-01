@@ -2500,6 +2500,128 @@ map.on("click", (event) => {
 map.on("moveend", saveView);
 map.on("zoomend", saveView);
 
+// --- Box select ---
+// Shift+drag on the map (starting anywhere but on a marker) draws a box; the shown shapes it touches become the
+// selection (Ctrl / Cmd held too: added to it). Not while drawing. Replaces Leaflet's Shift+drag
+// box zoom. A plain drag still pans.
+map.boxZoom.disable();
+let boxSelect = null; // { start, el } while dragging a box
+
+// The shape's lines as lists of container points (an area's rings closed), flattened from
+// Leaflet's nested latlngs (multi-lines, polygons with holes, multi-polygons).
+function shapePointLists(record) {
+  const lists = [];
+  const walk = (latlngs) => {
+    if (L.LineUtil.isFlat(latlngs)) {
+      const points = latlngs.map((latlng) => map.latLngToContainerPoint(latlng));
+      if (record.kind === "Area" && points.length > 2) points.push(points[0]);
+      lists.push(points);
+    } else {
+      latlngs.forEach(walk);
+    }
+  };
+  walk(record.layer.getLatLngs());
+  return lists;
+}
+
+// Even-odd point in rings (an area's holes are left out).
+function pointInRings(point, lists) {
+  let inside = false;
+  lists.forEach((ring) => {
+    for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+      const a = ring[i];
+      const b = ring[j];
+      if ((a.y > point.y) !== (b.y > point.y) &&
+        point.x < ((b.x - a.x) * (point.y - a.y)) / (b.y - a.y) + a.x) inside = !inside;
+    }
+  });
+  return inside;
+}
+
+// Whether a shape touches the box (container points): a point's / text's marker overlaps it, a
+// path's line crosses or lies in it, or a filled area covers it.
+function shapeTouchesBox(record, box) {
+  const containerBox = map.getContainer().getBoundingClientRect();
+  if (record.layer instanceof L.Marker) {
+    const el = record.layer.getElement();
+    const parts = el ? [el, ...el.querySelectorAll("*")] : [];
+    return parts.some((part) => {
+      const rect = part.getBoundingClientRect();
+      if (rect.width === 0 && rect.height === 0) return false;
+      const partBox = L.bounds([rect.left - containerBox.left, rect.top - containerBox.top],
+        [rect.right - containerBox.left, rect.bottom - containerBox.top]);
+      return partBox.intersects(box);
+    });
+  }
+  const lists = shapePointLists(record);
+  const crosses = lists.some((points) => points.some((point, index) => {
+    if (box.contains(point)) return true;
+    return index > 0 && L.LineUtil.clipSegment(points[index - 1], point, box, false) !== false;
+  }));
+  return crosses || (record.kind === "Area" && record.fill && pointInRings(box.getCenter(), lists));
+}
+
+function selectInBox(box, add) {
+  const inBox = orderedShapes().filter((record) =>
+    !record.hidden && containerVisible(record) && shapeTouchesBox(record, box));
+  if (!add) selectFeature(null); // also ends a Map / Background / style selection
+  baseSelection = null;
+  selectedStyleId = null;
+  inBox.forEach((record) => selectedIds.add(record.id));
+  if (inBox.length > 0) selectedId = inBox.at(-1).id;
+  syncSelectionClasses();
+  renderFeatureList();
+}
+
+// Captured on the document, so Leaflet never sees the press (it would pan the map).
+document.addEventListener("mousedown", (event) => {
+  const container = map.getContainer();
+  if (!event.shiftKey || event.button !== 0 || !container.contains(event.target)) return;
+  if (interactionMode === null || placingText) return; // drawing
+  // Also on a line or area (its click still reaches it, so Shift+click toggles it); not on a
+  // marker (points, texts, Edit points handles) or the zoom buttons.
+  if (event.target.closest(".leaflet-marker-icon, .leaflet-control")) return;
+  event.preventDefault();
+  event.stopPropagation();
+  const rect = container.getBoundingClientRect();
+  const el = document.createElement("div");
+  el.className = "box-select";
+  container.append(el);
+  boxSelect = { start: L.point(event.clientX - rect.left, event.clientY - rect.top), end: null, el };
+}, true);
+
+document.addEventListener("mousemove", (event) => {
+  if (!boxSelect) return;
+  const rect = map.getContainer().getBoundingClientRect();
+  boxSelect.end = L.point(event.clientX - rect.left, event.clientY - rect.top);
+  const box = L.bounds(boxSelect.start, boxSelect.end);
+  Object.assign(boxSelect.el.style, {
+    left: `${box.min.x}px`,
+    top: `${box.min.y}px`,
+    width: `${box.max.x - box.min.x}px`,
+    height: `${box.max.y - box.min.y}px`,
+  });
+});
+
+document.addEventListener("mouseup", (event) => {
+  if (!boxSelect) return;
+  const { start, end, el } = boxSelect;
+  boxSelect = null;
+  el.remove();
+  if (!end || start.distanceTo(end) < 4) return; // a Shift+click on the map: nothing
+  // The click that follows the release would clear the selection (a click on the map).
+  document.addEventListener("click", (click) => click.stopPropagation(), { capture: true, once: true });
+  selectInBox(L.bounds(start, end), event.ctrlKey || event.metaKey);
+});
+
+// While Shift is held over the map: a crosshair, saying a drag draws a box.
+["keydown", "keyup"].forEach((type) => {
+  document.addEventListener(type, (event) => {
+    if (event.key === "Shift") map.getContainer().classList.toggle("is-shift", type === "keydown");
+  });
+});
+window.addEventListener("blur", () => map.getContainer().classList.remove("is-shift"));
+
 // The name field grows with its lines (up to its CSS max-height, then it scrolls).
 function fitNameField() {
   const field = elements.featureName;

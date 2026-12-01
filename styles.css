@@ -1393,6 +1393,21 @@ button svg .fill {
   outline-offset: 3px;
 }
 
+/* Box select (Shift+drag on the map): the box, and a crosshair while Shift is held. */
+.box-select {
+  position: absolute;
+  z-index: 800;
+  border: 1.5px dashed var(--accent);
+  border-radius: 2px;
+  background: rgba(42, 109, 244, 0.08);
+  pointer-events: none;
+}
+
+.leaflet-container.is-shift,
+.leaflet-container.is-shift.leaflet-grab {
+  cursor: crosshair;
+}
+
 /* While the Text tool waits for a click on the map. */
 .leaflet-container.is-placing-text,
 .leaflet-container.is-placing-text.leaflet-grab {
